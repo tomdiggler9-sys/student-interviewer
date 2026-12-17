@@ -4,7 +4,7 @@ import smtplib
 from email.message import EmailMessage
 import time
 
-st.title("Interactive Job Interview")
+st.title("Interaction Job Interview")
 
 # --- 1. SECURE CLOUD SECRETS (DO NOT PASTE KEYS HERE) ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
