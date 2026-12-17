@@ -4,13 +4,13 @@ import smtplib
 from email.message import EmailMessage
 import time
 
-st.title("Interaction Job Interview")
+st.title("Interactive Job Interview")
 
-# --- 1. SECURE CLOUD SECRETS (DO NOT PASTE KEYS HERE) ---
-GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
-YOUR_GMAIL = st.secrets["YOUR_GMAIL"]
-GMAIL_APP_PASSWORD = st.secrets["GMAIL_APP_PASSWORD"]
-# --------------------------------------------------------
+# --- 1. SECURE CLOUD SECRETS ---
+GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"].strip()
+YOUR_GMAIL = st.secrets["YOUR_GMAIL"].strip()
+GMAIL_APP_PASSWORD = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+# -------------------------------
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -144,7 +144,13 @@ else:
             for m in st.session_state.messages:
                 conversation += f"{m['role']}: {m['content']}\n"
 
-            reply = ask_gemini(conversation)
+            try:
+                reply = ask_gemini(conversation)
+            except Exception as e:
+                st.session_state.messages.pop()
+                st.warning(f"Please wait a few seconds and send your answer again. (Details: {e})")
+                st.stop()
+
             st.session_state.messages.append({"role": "assistant", "content": reply})
             with st.chat_message("assistant"):
                 st.write(reply)
