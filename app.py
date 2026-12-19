@@ -128,6 +128,32 @@ else:
     applicant = st.session_state.applicant
     st.info(f"**Candidate:** {applicant['full_name']}  |  **Role:** {applicant['position']}")
     for msg in st.session_state.messages:
-        with st.chat_message(msg["role"]): st.write(msg["content"])
+        with st.chat_message(msg["role"]):
+            st.write(msg["content"])
 
- 'if' st.session_state.get("emailed")
+    if st.session_state.get("emailed"):
+        st.success("Your interview has been officially submitted and recorded. You may now close this browser window.")
+    elif prompt := st.chat_input("Type your answer here..."):
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.write(prompt)
+        convo = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in st.session_state.messages)
+        with st.chat_message("assistant"):
+            with st.spinner("Interviewer is reviewing your response..."):
+                try:
+                    reply = ask_gemini(convo, system_instruction=get_system_prompt(applicant))
+                except Exception as e:
+                    st.session_state.messages.pop()
+                    st.warning(f"Connection hiccup—please send your answer again. ({e})")
+                    st.stop()
+            st.write(reply)
+        st.session_state.messages.append({"role": "assistant", "content": reply})
+        if "This concludes your interview." in reply:
+            with st.spinner("Submitting your interview transcript..."):
+                try:
+                    score = generate_private_score(applicant, st.session_state.messages)
+                    send_transcript_email(applicant, st.session_state.messages, score)
+                    st.session_state.emailed = True
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Could not submit interview email: {e}")
