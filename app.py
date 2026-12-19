@@ -5,6 +5,7 @@ from email.message import EmailMessage
 import datetime
 import time
 
+st.image("header.png", use_container_width=True)
 st.title("Interaction Job Interview")
 
 # --- 1. SECURE CLOUD SECRETS ---
