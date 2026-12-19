@@ -5,6 +5,7 @@ import smtplib
 from email.message import EmailMessage
 
 import streamlit as st
+from PIL import Image, ImageChops
 from google import genai
 from google.genai import types
 
@@ -22,18 +23,35 @@ st.markdown(
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         .block-container {
-            padding-top: 2rem;
+            padding-top: 1.5rem;
             padding-bottom: 3rem;
             max-width: 760px;
         }
+        div[data-testid="stImage"] {
+            margin-bottom: 0 !important;
+            padding-bottom: 0 !important;
+            line-height: 0 !important;
+        }
         div[data-testid="stImage"] img {
+            display: block;
+            margin: 0 auto;
             border-radius: 10px;
-            object-fit: cover;
         }
     </style>
     """,
     unsafe_allow_html=True,
 )
+
+
+def load_trimmed_header(image_path):
+    img = Image.open(image_path).convert("RGBA")
+    bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
+    diff = ImageChops.difference(img, bg)
+    bbox = diff.getbbox()
+    if bbox:
+        img = img.crop((0, 0, img.width, bbox[3]))
+    return img
+
 
 # --- HEADER IMAGE LOADER ---
 BASE_DIR = Path(__file__).parent
@@ -53,10 +71,11 @@ for folder in search_dirs:
         break
 
 if header_image:
+    cleaned_img = load_trimmed_header(header_image)
     try:
-        st.image(str(header_image), width="stretch")
+        st.image(cleaned_img, width="stretch")
     except TypeError:
-        st.image(str(header_image), use_container_width=True)
+        st.image(cleaned_img, use_container_width=True)
 
 st.title("Interaction Job Interview")
 st.caption("Official Student & Graduate Recruitment Portal")
@@ -106,20 +125,21 @@ Applicant Registration Info: Name={applicant['full_name']}, Major={applicant['ma
 
 Rules:
 1. Ask ONE question at a time. Wait for the candidate's reply before moving on.
-2. Keep responses concise, polite, and realistic—do not give away answers or grade them during the interview.
-3. If an answer is too short or vague, ask one brief follow-up question before proceeding.
-4. Tailor questions to the day-to-day duties and skills needed for a {applicant['position']}.
-5. Ensure you ask at least 6 main questions in total before concluding.
+2. Do NOT mention question numbers or how many questions remain.
+3. Keep responses concise, polite, and realistic—do not give away answers or grade them during the interview.
+4. If an answer is too short or vague, ask one brief follow-up question before proceeding.
+5. Tailor questions to the day-to-day duties and skills needed for a {applicant['position']}.
+6. Ensure you cover all 6 stages below before concluding.
 
-Interview Structure (6 Questions Total):
-- Question 1 (Already asked): Introduction and why they want the {applicant['position']} role.
-- Question 2 (Personal Background & Lifestyle): Ask about their personal background, their current living situation/commute from {applicant['address']}, how they structure their daily routine alongside school, and a few personal interests or strengths outside academics.
-- Question 3 (Role Skills & Experience): Relevant skill, software/tool, or past experience for a {applicant['position']}.
-- Question 4 (Problem-Solving & Teamwork): How they handled a difficult challenge, tight deadline, or teamwork conflict.
-- Question 5 (Practical Role Scenario): A realistic day-to-day scenario a {applicant['position']} faces and how they would handle it.
-- Question 6 (Availability & 90-Day Goals): Weekly availability alongside their studies, preferred work style, and what they hope to achieve in their first 90 days.
+Interview Stages:
+- Stage 1 (Already asked): Introduction and why they want the {applicant['position']} role.
+- Stage 2 (Personal Background & Lifestyle): Ask about their personal background, their current living situation/commute from {applicant['address']}, how they structure their daily routine alongside school, and a few personal interests or strengths outside academics.
+- Stage 3 (Role Skills & Experience): Relevant skill, software/tool, or past experience for a {applicant['position']}.
+- Stage 4 (Problem-Solving & Teamwork): How they handled a difficult challenge, tight deadline, or teamwork conflict.
+- Stage 5 (Practical Role Scenario): A realistic day-to-day scenario a {applicant['position']} faces and how they would handle it.
+- Stage 6 (Availability & 90-Day Goals): Weekly availability alongside their studies, preferred work style, and what they hope to achieve in their first 90 days.
 
-After Question 6 is answered, do NOT show scores or feedback. End by replying with this exact message word-for-word:
+After Stage 6 is answered, do NOT show scores or feedback. End by replying with this exact message word-for-word:
 "{CLOSING_MESSAGE}" """
 
 
@@ -128,7 +148,7 @@ def generate_private_score(applicant, messages):
         f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}"
         for m in messages
     )
-    eval_prompt = f"""Review this 6-question interview for {applicant['position']} and provide a structured private hiring evaluation:
+    eval_prompt = f"""Review this interview for {applicant['position']} and provide a structured private hiring evaluation:
 - Overall Score: X / 10
 - Communication & Clarity: X / 10
 - Personal Reliability & Background Fit: X / 10
@@ -192,7 +212,7 @@ if "started" not in st.session_state:
 
 if not st.session_state.started:
     st.subheader("Applicant Registration")
-    st.write("Please complete all required fields (`*`) below to begin your 6-question structured interview.")
+    st.write("Please complete all required fields (*) below to begin your structured interview.")
 
     with st.container(border=True):
         full_name = st.text_input("Applicant Full Name *", placeholder="e.g., Chinedu Okafor")
@@ -245,16 +265,3 @@ if not st.session_state.started:
                 help="Must end in .edu or .edu.ng",
             )
         with col6:
-            personal_email = st.text_input("Applicant Personal Email *", placeholder="name@gmail.com")
-
-        contact_number = st.text_input("Applicant Contact Number *", placeholder="e.g., +234 800 000 0000")
-
-        st.write("")
-        submitted = st.button("Start Interview", type="primary", use_container_width=True)
-
-    if submitted:
-        s_mail = school_email.strip().lower()
-        p_mail = personal_email.strip().lower()
-        valid_edu = "@" in s_mail and (s_mail.endswith(".edu") or ".edu." in s_mail.split("@")[-1])
-        has_name = bool(full_name.strip())
-        has_gender = gender is not None
