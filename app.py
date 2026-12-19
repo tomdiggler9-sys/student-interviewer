@@ -48,7 +48,7 @@ def ask_gemini(prompt_text, system_instruction=None):
                 time.sleep(1.5)
     raise last_err
 
-CLOSING_MESSAGE = "This concludes your interview. Your responses will be reviewed to assess your suitability and qualifications for the position. You will be contacted via the phone number or email address you provided. Thank you."
+CLOSING_MESSAGE = "Thank you for completing your interview with Interaction. Our recruitment team will carefully review your responses to evaluate your qualifications and suitability for the role, and we will reach out to you directly via the phone number or email address you provided. We appreciate your time and interest in joining our team."
 
 def get_system_prompt(a):
     return (
@@ -148,7 +148,7 @@ else:
                     st.stop()
             st.write(reply)
         st.session_state.messages.append({"role": "assistant", "content": reply})
-        if "This concludes your interview." in reply:
+        if "Thank you for completing your interview with Interaction." in reply:
             with st.spinner("Submitting your interview transcript..."):
                 try:
                     score = generate_private_score(applicant, st.session_state.messages)
