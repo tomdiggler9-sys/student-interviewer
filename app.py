@@ -9,7 +9,6 @@ from PIL import Image, ImageChops
 from google import genai
 from google.genai import types
 
-# --- 0. PAGE CONFIG & STYLING ---
 st.set_page_config(page_title="Interaction | Candidate Interview Portal", page_icon="💼", layout="centered", initial_sidebar_state="collapsed")
 
 st.markdown("""
@@ -24,11 +23,9 @@ st.markdown("""
 def load_trimmed_header(image_path):
     img = Image.open(image_path).convert("RGBA")
     bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
-    diff = ImageChops.difference(img, bg)
-    bbox = diff.getbbox()
+    bbox = ImageChops.difference(img, bg).getbbox()
     return img.crop((0, 0, img.width, bbox[3])) if bbox else img
 
-# --- HEADER IMAGE LOADER ---
 BASE_DIR = Path(__file__).parent
 header_image = next(
     (f for d in [BASE_DIR, BASE_DIR / "assets", BASE_DIR / "images"] if d.exists()
@@ -49,7 +46,6 @@ st.title("Interaction Job Interview")
 st.caption("Official Student & Graduate Recruitment Portal")
 st.divider()
 
-# --- 1. SECURE CLOUD SECRETS ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"].strip()
 YOUR_GMAIL = st.secrets["YOUR_GMAIL"].strip()
 GMAIL_APP_PASSWORD = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
@@ -77,77 +73,66 @@ CLOSING_MESSAGE = (
 )
 
 def get_system_prompt(applicant):
-    return f"""You are a professional hiring manager at Interaction interviewing a student applicant for: {applicant['position']}.
-Applicant Info: Name={applicant['full_name']}, Major={applicant['major']}, Year={applicant['year_of_study']}, Location={applicant['address']}.
-
-Rules:
-1. Ask ONE question at a time. Wait for the candidate's reply before moving on.
-2. Do NOT mention question numbers or how many questions remain.
-3. Keep responses concise, polite, and realistic—do not give away answers or grade them during the interview.
-4. If an answer is too short or vague, ask one brief follow-up question before proceeding.
-5. Tailor questions to the day-to-day duties and skills needed for a {applicant['position']}.
-6. Cover all 6 stages below before concluding.
-
-Interview Stages:
-- Stage 1 (Already asked): Introduction and why they want the {applicant['position']} role.
-- Stage 2 (Personal Background & Lifestyle): Ask about their personal background, their current living situation/commute from {applicant['address']}, how they structure their daily routine alongside school, and a few personal interests or strengths outside academics.
-- Stage 3 (Role Skills & Experience): Relevant skill, software/tool, or past experience for a {applicant['position']}.
-- Stage 4 (Problem-Solving & Teamwork): How they handled a difficult challenge, tight deadline, or teamwork conflict.
-- Stage 5 (Practical Role Scenario): A realistic day-to-day scenario a {applicant['position']} faces and how they would handle it.
-- Stage 6 (Availability & 90-Day Goals): Weekly availability alongside their studies, preferred work style, and what they hope to achieve in their first 90 days.
-
-After Stage 6 is answered, do NOT show scores or feedback. End by replying with this exact message word-for-word:
-"{CLOSING_MESSAGE}" """
+    return (
+        f"You are a professional hiring manager at Interaction interviewing a student applicant for: {applicant['position']}.\n"
+        f"Applicant Info: Name={applicant['full_name']}, Major={applicant['major']}, Year={applicant['year_of_study']}, Location={applicant['address']}.\n"
+        "Rules:\n"
+        "1. Ask ONE question at a time and wait for the candidate's reply.\n"
+        "2. Do NOT mention question numbers or how many questions remain.\n"
+        "3. Keep responses concise, polite, and realistic—never give away answers or grade them during the interview.\n"
+        "4. If an answer is too short or vague, ask one brief follow-up before moving on.\n"
+        "5. Cover all 6 stages below before concluding:\n"
+        f"- Stage 1 (Already asked): Introduction and why they want the {applicant['position']} role.\n"
+        f"- Stage 2 (Personal Background & Lifestyle): Ask about their personal background, their current living situation/commute from {applicant['address']}, how they manage their daily routine alongside school, and a few personal interests or strengths outside academics.\n"
+        f"- Stage 3 (Role Skills & Experience): Relevant skill, software/tool, or past experience for a {applicant['position']}.\n"
+        "- Stage 4 (Problem-Solving & Teamwork): How they handled a difficult challenge, tight deadline, or teamwork conflict.\n"
+        f"- Stage 5 (Practical Scenario): A realistic day-to-day scenario a {applicant['position']} faces and how they would solve it.\n"
+        "- Stage 6 (Availability & 90-Day Goals): Weekly availability alongside studies, preferred work style, and goals for their first 90 days.\n"
+        f'After Stage 6 is answered, do NOT show scores. End by replying with this exact message word-for-word:\n"{CLOSING_MESSAGE}"'
+    )
 
 def generate_private_score(applicant, messages):
     transcript = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in messages)
-    eval_prompt = f"""Review this interview for {applicant['position']} and provide a structured private hiring evaluation:
-- Overall Score: X / 10
-- Communication & Clarity: X / 10
-- Personal Reliability & Background Fit: X / 10
-- Role Fit & Problem Solving ({applicant['position']}): X / 10
-- Top Strengths (2 concise bullets)
-- Areas of Concern / Improvement (2 concise bullets)
-- Hiring Recommendation: (Strong Hire / Consider / Do Not Proceed)
-
-Transcript:
-{transcript}"""
+    eval_prompt = (
+        f"Review this interview for {applicant['position']} and provide a structured private hiring evaluation:\n"
+        "- Overall Score: X / 10\n- Communication & Clarity: X / 10\n- Personal Reliability & Background Fit: X / 10\n"
+        f"- Role Fit & Problem Solving ({applicant['position']}): X / 10\n"
+        "- Top Strengths (2 bullets)\n- Areas of Concern / Improvement (2 bullets)\n"
+        "- Hiring Recommendation: (Strong Hire / Consider / Do Not Proceed)\n\n"
+        f"Transcript:\n{transcript}"
+    )
     try:
         return ask_gemini(eval_prompt)
     except Exception:
         return "AI evaluation unavailable due to temporary server traffic—full transcript attached below."
 
 def send_transcript_email(applicant, messages, evaluation):
-    lines = [
+    header = "\n".join([
         "APPLICANT APPLICATION DETAILS", "=" * 45,
-        f"Applicant Full Name:      {applicant['full_name']}",
-        f"Applicant Gender:         {applicant['gender']}",
-        f"Interested Position:      {applicant['position']}",
-        f"Major:                    {applicant['major']}",
-        f"Year of Study:            {applicant['year_of_study']}",
-        f"Applicant Date of Birth:  {applicant['dob']}",
-        f"Applicant Current Address:{applicant['address']}",
-        f"Applicant School Email:   {applicant['school_email']}",
-        f"Applicant Personal Email: {applicant['personal_email']}",
-        f"Applicant Contact Number: {applicant['contact_number']}",
+        f"Full Name: {applicant['full_name']} | Gender: {applicant['gender']} | DOB: {applicant['dob']}",
+        f"Position: {applicant['position']}",
+        f"Major: {applicant['major']} | Year: {applicant['year_of_study']}",
+        f"Address: {applicant['address']}",
+        f"School Email: {applicant['school_email']} | Personal Email: {applicant['personal_email']}",
+        f"Contact Number: {applicant['contact_number']}",
         "", "=" * 45, "PRIVATE AI EVALUATION", "=" * 45, evaluation,
         "", "=" * 45, "FULL INTERVIEW TRANSCRIPT", "=" * 45, "",
-    ]
-    for m in messages:
-        role = "Interviewer (AI)" if m["role"] == "assistant" else applicant["full_name"]
-        lines.append(f"{role}:\n{m['content']}\n")
-
+    ])
+    chat_body = "\n".join(
+        f"{'Interviewer (AI)' if m['role'] == 'assistant' else applicant['full_name']}:\n{m['content']}\n"
+        for m in messages
+    )
     msg = EmailMessage()
     msg["Subject"] = f"Interview Completed ({applicant['position']}): {applicant['full_name']}"
     msg["From"] = YOUR_GMAIL
     msg["To"] = YOUR_GMAIL
-    msg.set_content("\n".join(lines))
+    msg.set_content(f"{header}\n{chat_body}")
 
-    with smtplib.SMTP_SSL("https://gmail.com", 465, timeout=30) as smtp:
+    smtp_host = ".".join(["smtp", "gmail", "com"])
+    with smtplib.SMTP_SSL(smtp_host, 465, timeout=30) as smtp:
         smtp.login(YOUR_GMAIL, GMAIL_APP_PASSWORD)
         smtp.send_message(msg)
 
-# --- 2. APPLICATION FORM ---
 if "started" not in st.session_state:
     st.session_state.started = False
 
@@ -169,7 +154,6 @@ if not st.session_state.started:
             "Personal and Research Assistant",
             "Logistics and Procurement Officer",
         ])
-
         col3, col4 = st.columns(2)
         with col3:
             major = st.text_input("Major / Course of Study *", placeholder="e.g., Business Administration")
@@ -181,7 +165,6 @@ if not st.session_state.started:
             ])
 
         address = st.text_area("Applicant Current Address *", height=80, placeholder="Street, Area, City, State")
-
         col5, col6 = st.columns(2)
         with col5:
             school_email = st.text_input("Applicant School Email *", placeholder="name@university.edu.ng", help="Must end in .edu or .edu.ng")
@@ -207,3 +190,7 @@ if not st.session_state.started:
         elif not valid_edu:
             st.warning("Please enter a valid school email address ending in .edu or .edu.ng.")
         elif "@" not in p_mail or "." not in p_mail.split("@")[-1]:
+            st.warning("Please enter a valid personal email address.")
+        else:
+            st.session_state.applicant = {
+                "full_name": full_name.strip(), "gender": gender, "position": position,
