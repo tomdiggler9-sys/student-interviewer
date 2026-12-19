@@ -130,4 +130,4 @@ else:
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]): st.write(msg["content"])
 
-    if st.session_state.get("emailed"):
+    'if' st.session_state.get("emailed"):
