@@ -1,0 +1,121 @@
+from pathlib import Path
+import time, smtplib, re
+from email.message import EmailMessage
+import streamlit as st
+from PIL import Image, ImageChops
+from supabase import create_client
+from google import genai
+from google.genai import types
+
+@st.cache_resource
+def get_db():
+    return create_client(st.secrets["SUPABASE_URL"].strip(), st.secrets["SUPABASE_KEY"].strip())
+
+@st.cache_resource
+def get_ai():
+    return genai.Client(api_key=st.secrets["GEMINI_API_KEY"].strip())
+
+MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
+
+def render_header(title_text, subtitle_text):
+    st.markdown("""<style>
+    #MainMenu, footer {visibility: hidden;}
+    .block-container {padding-top: 1.5rem; padding-bottom: 3rem; max-width: 820px;}
+    div[data-testid="stImage"] {margin-bottom: 0 !important; line-height: 0 !important;}
+    div[data-testid="stImage"] img {display: block; margin: 0 auto; border-radius: 10px;}
+    </style>""", unsafe_allow_html=True)
+    base = Path(__file__).parent
+    header_img = next((f for d in [base, base / "assets", base / "images"] if d.exists() for f in sorted(d.iterdir()) if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and any(k in f.stem.lower() for k in ("header", "banner", "logo"))), None)
+    if header_img:
+        img = Image.open(header_img).convert("RGBA")
+        bbox = ImageChops.difference(img, Image.new("RGBA", img.size, (255, 255, 255, 255))).getbbox()
+        if bbox:
+            img = img.crop((0, 0, img.width, bbox[3]))
+        try:
+            st.image(img, width="stretch")
+        except TypeError:
+            st.image(img, use_container_width=True)
+    st.title(title_text)
+    st.caption(subtitle_text)
+    st.divider()
+
+def ask_gemini(prompt_text, system_instruction=None):
+    client = get_ai()
+    config = types.GenerateContentConfig(system_instruction=system_instruction) if system_instruction else None
+    last_err = None
+    for model_name in MODELS:
+        for _ in range(2):
+            try:
+                return client.models.generate_content(model=model_name, contents=prompt_text, config=config).text.strip()
+            except Exception as e:
+                last_err = e
+                time.sleep(1.5)
+    raise last_err
+
+CLOSING_MESSAGE = "Thank you for completing your interview with Interaction. Our recruitment team will carefully review your responses to evaluate your qualifications and suitability for the role, and we will reach out to you directly via the phone number or email address you provided. We appreciate your time and interest in joining our team."
+
+def build_system_prompt(student, job):
+    return (
+        f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\n"
+        f"Role Description: {job['job_description']}\n"
+        f"Candidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.\n"
+        "Rules:\n"
+        "1. Ask ONE question at a time and wait for the candidate's reply.\n"
+        "2. Do NOT mention question numbers or how many questions remain.\n"
+        "3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n"
+        "4. If an answer is vague, ask one brief follow-up before moving on.\n"
+        "5. Cover all 6 stages below before concluding:\n"
+        f"- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n"
+        f"- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n"
+        f"- Stage 3 (Relevant Skills): Technical tools, coursework, or prior projects/internships relevant to: {job['job_description']}.\n"
+        "- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n"
+        f"- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n"
+        "- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\n"
+        f'After Stage 6 is answered, end by replying with this exact message word-for-word:\n"{CLOSING_MESSAGE}"'
+    )
+
+def score_and_save_interview(student, job, messages):
+    transcript_txt = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in messages)
+    eval_prompt = (
+        f"Evaluate this US student candidate for {job['role_title']} at {job['company_name']}.\n"
+        "Format strictly as:\n"
+        "Overall Score: X / 10\n"
+        "Hiring Recommendation: Strong Hire OR Consider OR Do Not Proceed\n"
+        "Communication & Clarity: X / 10\n"
+        "Role & Technical Fit: X / 10\n"
+        "Top Strengths:\n- bullet 1\n- bullet 2\n"
+        "Areas of Concern:\n- bullet 1\n- bullet 2\n\n"
+        f"Transcript:\n{transcript_txt}"
+    )
+    try:
+        evaluation = ask_gemini(eval_prompt)
+    except Exception:
+        evaluation = "Overall Score: 0 / 10\nHiring Recommendation: Consider\nAI evaluation temporarily unavailable."
+
+    score_match = re.search(r"Overall Score:\s*(\d+(?:\.\d+)?)", evaluation)
+    score_val = float(score_match.group(1)) if score_match else 0.0
+    rec = "Strong Hire" if "Strong Hire" in evaluation else ("Do Not Proceed" if "Do Not Proceed" in evaluation else "Consider")
+
+    db = get_db()
+    db.table("interviews").insert({
+        "job_id": job["id"],
+        "student_id": student["id"],
+        "overall_score": score_val,
+        "recommendation": rec,
+        "ai_evaluation": evaluation,
+        "transcript": messages,
+    }).execute()
+
+    try:
+        sender = st.secrets["YOUR_GMAIL"].strip()
+        pwd = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+        msg = EmailMessage()
+        msg["Subject"] = f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})"
+        msg["From"] = sender
+        msg["To"] = sender
+        msg.set_content(f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nRole: {job['role_title']} @ {job['company_name']}\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
+        with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+            smtp.login(sender, pwd)
+            smtp.send_message(msg)
+    except Exception:
+        pass
