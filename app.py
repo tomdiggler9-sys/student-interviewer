@@ -70,6 +70,7 @@ GMAIL_APP_PASSWORD = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 client = genai.Client(api_key=GEMINI_API_KEY)
 MODELS = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
 
+
 def ask_gemini(prompt_text, system_instruction=None):
     last_err = None
     config = (
@@ -91,11 +92,13 @@ def ask_gemini(prompt_text, system_instruction=None):
                 time.sleep(1.5)
     raise last_err
 
+
 CLOSING_MESSAGE = (
     "This concludes your interview. Your responses will be reviewed to assess "
     "your suitability and qualifications for the position. You will be contacted "
     "via the phone number or email address you provided. Thank you."
 )
+
 
 def get_system_prompt(applicant):
     return f"""You are a professional hiring manager at Interaction interviewing a student applicant for: {applicant['position']}.
@@ -119,6 +122,7 @@ Interview Structure (6 Questions Total):
 After Question 6 is answered, do NOT show scores or feedback. End by replying with this exact message word-for-word:
 "{CLOSING_MESSAGE}" """
 
+
 def generate_private_score(applicant, messages):
     transcript = "\n".join(
         f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}"
@@ -139,6 +143,7 @@ Transcript:
         return ask_gemini(eval_prompt)
     except Exception:
         return "AI evaluation unavailable due to temporary server traffic—full transcript attached below."
+
 
 def send_transcript_email(applicant, messages, evaluation):
     lines = [
@@ -179,6 +184,7 @@ def send_transcript_email(applicant, messages, evaluation):
     with smtplib.SMTP_SSL(mail_server, 465, timeout=30) as smtp:
         smtp.login(YOUR_GMAIL, GMAIL_APP_PASSWORD)
         smtp.send_message(msg)
+
 
 # --- 2. APPLICATION FORM ---
 if "started" not in st.session_state:
@@ -249,10 +255,8 @@ if not st.session_state.started:
     if submitted:
         s_mail = school_email.strip().lower()
         p_mail = personal_email.strip().lower()
-        valid_edu = "@" in s_mail and (
-            s_mail.endswith(".edu") or ".edu." in s_mail.split("@")[-1]
-        )
+        valid_edu = "@" in s_mail and (s_mail.endswith(".edu") or ".edu." in s_mail.split("@")[-1])
 
-        if not (
-            full_name.strip()
-            and gender
+        all_filled = all([
+            full_name.strip(),
+            gender,
