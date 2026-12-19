@@ -22,23 +22,46 @@ def render_header(title_text, subtitle_text):
     st.markdown("""<style>
     #MainMenu, footer {visibility: hidden;}
     .block-container {padding-top: 1.5rem; padding-bottom: 3rem; max-width: 820px;}
-    div[data-testid="stImage"] {margin-bottom: 0 !important; line-height: 0 !important;}
-    div[data-testid="stImage"] img {display: block; margin: 0 auto; border-radius: 10px;}
+    .brand-banner {
+        background-color: #252429;
+        border: 1px solid #38373e;
+        border-radius: 14px;
+        padding: 14px 20px;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+        overflow: hidden;
+        }
+    div[data-testid="stImage"] {margin: 0 !important; padding: 0 !important; line-height: 0 !important;}
+    div[data-testid="stImage"] img {display: block; width: 100%; border-radius: 8px;}
     </style>""", unsafe_allow_html=True)
+
     base = Path(__file__).parent
     header_img = next((f for d in [base, base / "assets", base / "images"] if d.exists() for f in sorted(d.iterdir()) if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and any(k in f.stem.lower() for k in ("header", "banner", "logo"))), None)
+
     if header_img:
-        img = Image.open(header_img).convert("RGBA")
-        bbox = ImageChops.difference(img, Image.new("RGBA", img.size, (255, 255, 255, 255))).getbbox()
-        if bbox:
-            img = img.crop((0, 0, img.width, bbox[3]))
+        img = Image.open(header_img).convert("RGB")
+        # Crop off white/light border pixels along the bottom & left edges
+        w, h = img.size
+        pixels = img.load()
+        bottom = h
+        while bottom > 10 and sum(pixels[w // 2, bottom - 1]) > 200:
+            bottom -= 1
+        left = 0
+        while left < w - 10 and sum(pixels[left, h // 2]) > 200:
+            left += 1
+        img = img.crop((left, 0, w, bottom))
+
+        st.markdown('<div class="brand-banner">', unsafe_allow_html=True)
         try:
             st.image(img, width="stretch")
         except TypeError:
             st.image(img, use_container_width=True)
+        st.markdown('</div>', unsafe_allow_html=True)
+
     st.title(title_text)
     st.caption(subtitle_text)
     st.divider()
+
 
 def send_edu_otp(edu_email):
     code = f"{random.randint(100000, 999999)}"
