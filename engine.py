@@ -1,8 +1,9 @@
 from pathlib import Path
-import time, smtplib, re
+import io, time, smtplib, re, random
 from email.message import EmailMessage
 import streamlit as st
 from PIL import Image, ImageChops
+from pypdf import PdfReader
 from supabase import create_client
 from google import genai
 from google.genai import types
@@ -39,6 +40,29 @@ def render_header(title_text, subtitle_text):
     st.caption(subtitle_text)
     st.divider()
 
+def send_edu_otp(edu_email):
+    code = f"{random.randint(100000, 999999)}"
+    sender = st.secrets["YOUR_GMAIL"].strip()
+    pwd = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+    msg = EmailMessage()
+    msg["Subject"] = f"{code} is your Interaction Campus verification code"
+    msg["From"] = sender
+    msg["To"] = edu_email
+    msg.set_content(f"Your Interaction Campus 6-digit verification code is: {code}\n\nEnter this code on the portal to verify your .edu email address.")
+    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+        smtp.login(sender, pwd)
+        smtp.send_message(msg)
+    return code
+
+def upload_and_parse_resume(uploaded_file, edu_email):
+    file_bytes = uploaded_file.getvalue()
+    reader = PdfReader(io.BytesIO(file_bytes))
+    resume_text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()[:4000]
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", edu_email.lower()) + ".pdf"
+    db = get_db()
+    db.storage.from_("resumes").upload(safe_name, file_bytes, {"content-type": "application/pdf", "upsert": "true"})
+    return db.storage.from_("resumes").get_public_url(safe_name), resume_text
+
 def ask_gemini(prompt_text, system_instruction=None):
     client = get_ai()
     config = types.GenerateContentConfig(system_instruction=system_instruction) if system_instruction else None
@@ -54,11 +78,12 @@ def ask_gemini(prompt_text, system_instruction=None):
 
 CLOSING_MESSAGE = "Thank you for completing your interview with Interaction. Our recruitment team will carefully review your responses to evaluate your qualifications and suitability for the role, and we will reach out to you directly via the phone number or email address you provided. We appreciate your time and interest in joining our team."
 
-def build_system_prompt(student, job):
+def build_system_prompt(student, job, resume_text=""):
+    resume_block = f"\nCandidate Resume Excerpt:\n{resume_text}\n" if resume_text else ""
     return (
         f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\n"
         f"Role Description: {job['job_description']}\n"
-        f"Candidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.\n"
+        f"Candidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\n"
         "Rules:\n"
         "1. Ask ONE question at a time and wait for the candidate's reply.\n"
         "2. Do NOT mention question numbers or how many questions remain.\n"
@@ -67,7 +92,7 @@ def build_system_prompt(student, job):
         "5. Cover all 6 stages below before concluding:\n"
         f"- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n"
         f"- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n"
-        f"- Stage 3 (Relevant Skills): Technical tools, coursework, or prior projects/internships relevant to: {job['job_description']}.\n"
+        f"- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n"
         "- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n"
         f"- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n"
         "- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\n"
@@ -78,13 +103,9 @@ def score_and_save_interview(student, job, messages):
     transcript_txt = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in messages)
     eval_prompt = (
         f"Evaluate this US student candidate for {job['role_title']} at {job['company_name']}.\n"
-        "Format strictly as:\n"
-        "Overall Score: X / 10\n"
-        "Hiring Recommendation: Strong Hire OR Consider OR Do Not Proceed\n"
-        "Communication & Clarity: X / 10\n"
-        "Role & Technical Fit: X / 10\n"
-        "Top Strengths:\n- bullet 1\n- bullet 2\n"
-        "Areas of Concern:\n- bullet 1\n- bullet 2\n\n"
+        "Format strictly as:\nOverall Score: X / 10\nHiring Recommendation: Strong Hire OR Consider OR Do Not Proceed\n"
+        "Communication & Clarity: X / 10\nRole & Technical Fit: X / 10\n"
+        "Top Strengths:\n- bullet 1\n- bullet 2\nAreas of Concern:\n- bullet 1\n- bullet 2\n\n"
         f"Transcript:\n{transcript_txt}"
     )
     try:
@@ -98,12 +119,9 @@ def score_and_save_interview(student, job, messages):
 
     db = get_db()
     db.table("interviews").insert({
-        "job_id": job["id"],
-        "student_id": student["id"],
-        "overall_score": score_val,
-        "recommendation": rec,
-        "ai_evaluation": evaluation,
-        "transcript": messages,
+        "job_id": job["id"], "student_id": student["id"],
+        "overall_score": score_val, "recommendation": rec,
+        "ai_evaluation": evaluation, "transcript": messages,
     }).execute()
 
     try:
@@ -113,7 +131,7 @@ def score_and_save_interview(student, job, messages):
         msg["Subject"] = f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})"
         msg["From"] = sender
         msg["To"] = sender
-        msg.set_content(f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nRole: {job['role_title']} @ {job['company_name']}\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
+        msg.set_content(f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nResume PDF: {student.get('resume_url') or 'Not uploaded'}\nRole: {job['role_title']} @ {job['company_name']}\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
         with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
             smtp.login(sender, pwd)
             smtp.send_message(msg)
