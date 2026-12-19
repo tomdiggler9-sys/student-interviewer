@@ -44,7 +44,7 @@ if st.session_state.get("interview_active"):
 tab_apply, tab_status = st.tabs(["🎓 Browse Roles & Apply", "📋 Student Status Portal"])
 
 with tab_apply:
-        try:
+    try:
         jobs = db.table("jobs").select("*").eq("is_active", True).order("created_at", desc=True).execute().data
     except Exception as e:
         st.error(f"Supabase Database Error: {e}")
