@@ -34,7 +34,7 @@ GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"].strip()
 YOUR_GMAIL = st.secrets["YOUR_GMAIL"].strip()
 GMAIL_APP_PASSWORD = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 client = genai.Client(api_key=GEMINI_API_KEY)
-MODELS = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
 
 def ask_gemini(prompt_text, system_instruction=None):
     last_err = None
