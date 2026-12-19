@@ -256,7 +256,5 @@ if not st.session_state.started:
         s_mail = school_email.strip().lower()
         p_mail = personal_email.strip().lower()
         valid_edu = "@" in s_mail and (s_mail.endswith(".edu") or ".edu." in s_mail.split("@")[-1])
-
-        all_filled = all([
-            full_name.strip(),
-            gender,
+        has_name = bool(full_name.strip())
+        has_gender = gender is not None
