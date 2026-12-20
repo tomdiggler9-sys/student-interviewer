@@ -1,6 +1,7 @@
 from pathlib import Path
 import io, time, smtplib, re, random, datetime
 from email.message import EmailMessage
+from email.utils import format_addr, formatdate, make_msgid
 import streamlit as st
 from PIL import Image
 from pypdf import PdfReader
@@ -18,6 +19,22 @@ def get_ai():
     return genai.Client(api_key=st.secrets["GEMINI_API_KEY"].strip())
 
 MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
+
+def _send_mail(to_addr, subject, body, cc_addr=None, attachment=None):
+    sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = format_addr(("InterAction WorkStudy Program", sender))
+    msg["Reply-To"] = sender
+    msg["To"] = to_addr
+    if cc_addr: msg["Cc"] = cc_addr
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=sender.split("@")[-1])
+    msg.set_content(body)
+    if attachment:
+        msg.add_attachment(attachment[0], maintype="application", subtype="pdf", filename=attachment[1])
+    with smtplib.SMTP_SSL("https://gmail.com", 465, timeout=30) as smtp:
+        smtp.login(sender, pwd); smtp.send_message(msg)
 
 def render_header(title_text, subtitle_text):
     st.markdown("""<style>#MainMenu,footer{visibility:hidden}.block-container{padding-top:1.5rem;padding-bottom:3rem;max-width:820px}.brand-banner{background-color:#252429;border:1px solid #38373e;border-radius:14px;padding:14px 20px;margin-bottom:1.25rem;box-shadow:0 8px 24px rgba(0,0,0,.25);overflow:hidden}div[data-testid="stImage"]{margin:0!important;padding:0!important;line-height:0!important}div[data-testid="stImage"] img{display:block;width:100%;border-radius:8px}</style>""", unsafe_allow_html=True)
@@ -37,12 +54,7 @@ def render_header(title_text, subtitle_text):
 
 def send_edu_otp(edu_email):
     code = f"{random.randint(100000, 999999)}"
-    sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-    msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["To"] = f"{code} is your InterAction WorkStudy Program verification code", sender, edu_email
-    msg.set_content(f"Your InterAction WorkStudy Program 6-digit verification code is: {code}\n\nEnter this code on the portal to verify your .edu email address.")
-    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
-        smtp.login(sender, pwd); smtp.send_message(msg)
+    _send_mail(edu_email, f"{code} is your InterAction WorkStudy Program verification code", f"Hello,\n\nYour InterAction WorkStudy Program 6-digit verification code is: {code}\n\nEnter this code on the student portal to verify your university email address.\n\nInterAction WorkStudy Team")
     return code
 
 def upload_and_parse_resume(uploaded_file, edu_email):
@@ -71,14 +83,9 @@ def build_system_prompt(student, job, resume_text=""):
 
 def send_offer_email(student, job):
     pdf_bytes = generate_offer_letter_pdf(student, job)
-    sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-    msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["To"] = f"Official Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", sender, student["edu_email"]
-    if student.get("personal_email"): msg["Cc"] = student["personal_email"]
-    msg.set_content(f"Dear {student['full_name']},\n\nCongratulations! Attached is your official Employment Offer Letter for {job['role_title']}.\n\nPlease log into the Student Status Portal using your .edu email to sign it electronically.\n\nWarm regards,\nInterAction WorkStudy Program Recruitment Team")
-    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf")
-    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
-        smtp.login(sender, pwd); smtp.send_message(msg)
+    fname = f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf"
+    body = f"Dear {student['full_name']},\n\nCongratulations! Attached is your Employment Offer Letter for {job['role_title']} with InterAction.\n\nPlease log into the Student Status Portal using your verified university email to review and sign it electronically.\n\nWarm regards,\nInterAction WorkStudy Program Recruitment Team"
+    _send_mail(student["edu_email"], f"Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", body, cc_addr=student.get("personal_email"), attachment=(pdf_bytes, fname))
 
 def process_due_offers():
     try:
@@ -103,10 +110,6 @@ def score_and_save_interview(student, job, messages):
     db = get_db()
     db.table("interviews").insert({"job_id": job["id"], "student_id": student["id"], "overall_score": score_val, "recommendation": rec, "ai_evaluation": evaluation, "transcript": messages, "offer_send_at": send_at, "offer_sent": False}).execute()
     try:
-        sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-        msg = EmailMessage()
-        msg["Subject"], msg["From"], msg["To"] = f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})", sender, sender
-        msg.set_content(f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nResume PDF: {student.get('resume_url') or 'Not uploaded'}\nRole: {job['role_title']} @ {job['company_name']}\nOffer Letter Scheduled: +12 mins\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
-        with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
-            smtp.login(sender, pwd); smtp.send_message(msg)
+        sender = st.secrets["YOUR_GMAIL"].strip()
+        _send_mail(sender, f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})", f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nResume PDF: {student.get('resume_url') or 'Not uploaded'}\nRole: {job['role_title']} @ {job['company_name']}\nOffer Letter Scheduled: +12 mins\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
     except Exception: pass
