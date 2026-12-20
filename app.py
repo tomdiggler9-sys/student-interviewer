@@ -19,16 +19,14 @@ def show_offer_popup(student, job, app_row):
     st.divider()
     st.write("By typing your full legal name below, you electronically sign and accept the terms of your InterAction Employment Offer Letter.")
     sig = st.text_input("Type Full Legal Name as Signature *", placeholder=student["full_name"])
-    if st.button("Accept & Sign Offer Letter", type="primary", use_container_width=True):
+        if st.button("Accept & Sign Offer Letter", type="primary", use_container_width=True):
         if sig.strip().lower() == student["full_name"].strip().lower():
             now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
             db.table("interviews").update({"signed_name": sig.strip(), "signed_at": now_utc, "employment_status": "Hired (Offer Signed)"}).eq("id", app_row["id"]).execute()
-                        db.table("interviews").update({"signed_name": sig.strip(), "signed_at": now_utc, "employment_status": "Hired (Offer Signed)"}).eq("id", app_row["id"]).execute()
             try:
                 _send_mail(st.secrets["YOUR_GMAIL"].strip(), f"[OFFER SIGNED] {student['full_name']} — {job['role_title']}", f"{student['full_name']} ({student['edu_email']} | {student['university']}) electronically signed the Offer Letter for {job['role_title']} on {now_utc[:10]}.")
             except Exception: pass
             st.success("Offer letter signed and recorded! Welcome to InterAction.")
-
             st.rerun()
         else:
             st.warning(f"Please type your exact full name ({student['full_name']}) to sign.")
