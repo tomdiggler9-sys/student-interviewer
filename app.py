@@ -1,186 +1,136 @@
-from pathlib import Path
-import io, time, smtplib, re, random, datetime
-from email.message import EmailMessage
+import datetime
 import streamlit as st
-from PIL import Image, ImageChops
-from pypdf import PdfReader
-from reportlab.lib.pagesizes import letter
-from reportlab.pdfgen import canvas
-from reportlab.lib import colors
-from supabase import create_client
-from google import genai
-from google.genai import types
+from engine import (
+    get_db, render_header, send_edu_otp, upload_and_parse_resume,
+    ask_gemini, build_system_prompt, score_and_save_interview,
+    process_due_offers, generate_offer_letter_pdf
+)
 
-@st.cache_resource
-def get_db():
-    return create_client(st.secrets["SUPABASE_URL"].strip(), st.secrets["SUPABASE_KEY"].strip())
+st.set_page_config(page_title="InterAction WorkStudy Program", page_icon="🎓", layout="centered")
+render_header("InterAction WorkStudy Program", "Connecting US University & College Talent with Paid WorkStudy Opportunities")
+process_due_offers()
+db = get_db()
 
-@st.cache_resource
-def get_ai():
-    return genai.Client(api_key=st.secrets["GEMINI_API_KEY"].strip())
-
-MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
-
-def render_header(title_text, subtitle_text):
-    st.markdown("""<style>
-    #MainMenu, footer {visibility: hidden;}
-    .block-container {padding-top: 1.5rem; padding-bottom: 3rem; max-width: 820px;}
-    .brand-banner {
-        background-color: #252429; border: 1px solid #38373e; border-radius: 14px;
-        padding: 14px 20px; margin-bottom: 1.25rem;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); overflow: hidden;
-    }
-    div[data-testid="stImage"] {margin: 0 !important; padding: 0 !important; line-height: 0 !important;}
-    div[data-testid="stImage"] img {display: block; width: 100%; border-radius: 8px;}
-    </style>""", unsafe_allow_html=True)
-
-    base = Path(__file__).parent
-    header_img = next((f for d in [base, base / "assets", base / "images"] if d.exists() for f in sorted(d.iterdir()) if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and any(k in f.stem.lower() for k in ("header", "banner", "logo"))), None)
-    if header_img:
-        img = Image.open(header_img).convert("RGB")
-        w, h = img.size
-        pixels = img.load()
-        bottom = h
-        while bottom > 10 and sum(pixels[w // 2, bottom - 1]) > 200:
-            bottom -= 1
-        left = 0
-        while left < w - 10 and sum(pixels[left, h // 2]) > 200:
-            left += 1
-        img = img.crop((left, 0, w, bottom))
-        st.markdown('<div class="brand-banner">', unsafe_allow_html=True)
-        try: st.image(img, width="stretch")
-        except TypeError: st.image(img, use_container_width=True)
-        st.markdown('</div>', unsafe_allow_html=True)
-
-    st.title(title_text)
-    st.caption(subtitle_text)
+@st.dialog("🎉 Official Employment Offer Letter")
+def show_offer_popup(student, job, app_row):
+    st.markdown(f"**Congratulations, {student['full_name']}!** You have received an official offer for **{job['role_title']}**.")
+    pdf_data = generate_offer_letter_pdf(student, job)
+    st.download_button("⬇️ Download Your Offer Letter (PDF)", data=pdf_data, file_name=f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf", mime="application/pdf", use_container_width=True)
     st.divider()
+    st.write("By typing your full legal name below, you electronically sign and accept the terms of your InterAction Employment Offer Letter.")
+    sig = st.text_input("Type Full Legal Name as Signature *", placeholder=student["full_name"])
+    if st.button("Accept & Sign Offer Letter", type="primary", use_container_width=True):
+        if sig.strip().lower() == student["full_name"].strip().lower():
+            now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            db.table("interviews").update({"signed_name": sig.strip(), "signed_at": now_utc, "employment_status": "Hired (Offer Signed)"}).eq("id", app_row["id"]).execute()
+            st.success("Offer letter signed and recorded! Welcome to InterAction.")
+            st.rerun()
+        else:
+            st.warning(f"Please type your exact full name ({student['full_name']}) to sign.")
 
-def send_edu_otp(edu_email):
-    code = f"{random.randint(100000, 999999)}"
-    sender = st.secrets["YOUR_GMAIL"].strip()
-    pwd = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-    msg = EmailMessage()
-    msg["Subject"] = f"{code} is your InterAction WorkStudy Program verification code"
-    msg["From"] = sender
-    msg["To"] = edu_email
-    msg.set_content(f"Your InterAction WorkStudy Program 6-digit verification code is: {code}\n\nEnter this code on the portal to verify your .edu email address.")
-    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
-        smtp.login(sender, pwd)
-        smtp.send_message(msg)
-    return code
+if st.session_state.get("interview_active"):
+    student, job = st.session_state.student, st.session_state.job
+    st.info(f"**Candidate:** {student['full_name']} ({student['university']})  |  **Role:** {job['role_title']} @ {job['company_name']}")
+    for m in st.session_state.messages:
+        with st.chat_message(m["role"]): st.write(m["content"])
 
-def upload_and_parse_resume(uploaded_file, edu_email):
-    file_bytes = uploaded_file.getvalue()
-    reader = PdfReader(io.BytesIO(file_bytes))
-    resume_text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()[:4000]
-    safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", edu_email.lower()) + ".pdf"
-    db = get_db()
-    db.storage.from_("resumes").upload(safe_name, file_bytes, {"content-type": "application/pdf", "upsert": "true"})
-    return db.storage.from_("resumes").get_public_url(safe_name), resume_text
+    if st.session_state.get("submitted_done"):
+        st.success("Your interview is complete! Your personalized Employment Offer Letter will arrive in your .edu inbox within 10–15 minutes, and you can sign it anytime in the Student Status Portal.")
+        if st.button("Return to Portal"):
+            for k in ["interview_active", "messages", "submitted_done", "resume_text"]: st.session_state.pop(k, None)
+            st.rerun()
+    elif prompt := st.chat_input("Type your response here..."):
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"): st.write(prompt)
+        convo = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in st.session_state.messages)
+        with st.chat_message("assistant"):
+            with st.spinner("Interviewer is reviewing your response..."):
+                try: reply = ask_gemini(convo, system_instruction=build_system_prompt(student, job, st.session_state.get("resume_text", "")))
+                except Exception as e:
+                    st.session_state.messages.pop()
+                    st.warning(f"Connection hiccup—please send your answer again. ({e})")
+                    st.stop()
+            st.write(reply)
+        st.session_state.messages.append({"role": "assistant", "content": reply})
+        if "Thank you for completing your interview with the InterAction WorkStudy Program." in reply:
+            with st.spinner("Submitting your interview and scheduling your offer package..."):
+                score_and_save_interview(student, job, st.session_state.messages)
+                st.session_state.submitted_done = True
+                st.rerun()
+    st.stop()
 
-def ask_gemini(prompt_text, system_instruction=None):
-    client = get_ai()
-    config = types.GenerateContentConfig(system_instruction=system_instruction) if system_instruction else None
-    last_err = None
-    for model_name in MODELS:
-        for _ in range(2):
-            try:
-                return client.models.generate_content(model=model_name, contents=prompt_text, config=config).text.strip()
-            except Exception as e:
-                last_err = e
-                time.sleep(1.5)
-    raise last_err
+tab_apply, tab_status = st.tabs(["🎓 Browse Roles & Apply", "📋 Student Status & Offer Signing"])
 
-CLOSING_MESSAGE = "Thank you for completing your interview with the InterAction WorkStudy Program. Our recruitment team will carefully review your responses to evaluate your qualifications and suitability for the role, and we will reach out to you directly via the phone number or email address you provided. We appreciate your time and interest in joining our team."
+with tab_apply:
+    jobs = db.table("jobs").select("*").eq("is_active", True).order("created_at", desc=True).execute().data
+    if not jobs:
+        st.info("No open roles are currently posted. Please check back soon!")
+    else:
+        st.subheader("1. Select an Open WorkStudy Role")
+        job_map = {f"{j['role_title']} — {j['company_name']} ({j['location']} • {j['role_type']})": j for j in jobs}
+        selected_job = job_map[st.selectbox("Available Positions", list(job_map.keys()))]
+        with st.expander("View Role Description", expanded=True): st.write(selected_job["job_description"])
 
-def build_system_prompt(student, job, resume_text=""):
-    resume_block = f"\nCandidate Resume Excerpt:\n{resume_text}\n" if resume_text else ""
-    return (
-        f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\n"
-        f"Role Description: {job['job_description']}\n"
-        f"Candidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\n"
-        "Rules:\n1. Ask ONE question at a time and wait for the candidate's reply.\n"
-        "2. Do NOT mention question numbers or how many questions remain.\n"
-        "3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n"
-        "4. If an answer is vague, ask one brief follow-up before moving on.\n"
-        "5. Cover all 6 stages below before concluding:\n"
-        f"- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n"
-        f"- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n"
-        f"- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n"
-        "- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n"
-        f"- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n"
-        "- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\n"
-        f'After Stage 6 is answered, end by replying with this exact message word-for-word:\n"{CLOSING_MESSAGE}"'
-    )
+        st.subheader("2. Verify Your .edu Email")
+        verified_edu = st.session_state.get("verified_edu")
+        if not verified_edu:
+            c_e1, c_e2 = st.columns([3, 1])
+            raw_edu = c_e1.text_input("US University Email (.edu) *", placeholder="jtaylor@stanford.edu").strip().lower()
+            c_e2.write("")
+            if c_e2.button("Send 6-Digit Code", use_container_width=True):
+                if "@" in raw_edu and raw_edu.endswith(".edu"):
+                    with st.spinner("Sending verification code to your .edu inbox..."):
+                        try:
+                            st.session_state.pending_otp = send_edu_otp(raw_edu)
+                            st.session_state.pending_edu = raw_edu
+                            st.success(f"Sent a 6-digit code to {raw_edu}!")
+                        except Exception as e: st.error(f"Could not send email: {e}")
+                else: st.warning("Please enter a valid US university email ending in .edu.")
 
-def generate_offer_letter_pdf(student, job, signed_name="", signed_date=""):
-    buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=letter)
-    w, h = letter
-    p = c.beginPath()
-    p.moveTo(0, h); p.lineTo(w, h); p.lineTo(w, h - 75); p.lineTo(0, h - 105); p.close()
-    c.setFillColor(colors.HexColor("#9bc58d"))
-    c.drawPath(p, fill=1, stroke=0)
+            if st.session_state.get("pending_otp"):
+                c_v1, c_v2 = st.columns([3, 1])
+                entered_code = c_v1.text_input("Enter 6-Digit Code from Email", max_chars=6)
+                c_v2.write("")
+                if c_v2.button("Verify Code", type="primary", use_container_width=True):
+                    if entered_code.strip() == st.session_state.pending_otp:
+                        st.session_state.verified_edu = st.session_state.pending_edu
+                        st.rerun()
+                    else: st.error("Invalid code. Please check your .edu inbox and try again.")
+        else:
+            st.success(f"Verified University Email: **{verified_edu}**")
+            st.subheader("3. Complete Profile & Upload Resume")
+            st.write("Please complete all required fields (*) below to begin your structured interview.")
+            with st.container(border=True):
+                c1, c2 = st.columns(2)
+                full_name = c1.text_input("Full Name *", placeholder="e.g., Jordan Taylor")
+                university = c2.text_input("University / College Name *", placeholder="e.g., University of Michigan")
+                c3, c4, c5 = st.columns(3)
+                major = c3.text_input("Major / Field of Study *", placeholder="e.g., Computer Science")
+                class_standing = c4.selectbox("Class Standing *", ["-- Select --", "Freshman", "Sophomore", "Junior", "Senior", "Master's", "PhD", "Recent Grad"])
+                grad_year = c5.selectbox("Graduation Year *", ["-- Select --", "2026", "2027", "2028", "2029", "2030"])
+                c6, c7, c8 = st.columns(3)
+                work_auth = c6.selectbox("Work Authorization *", ["-- Select --", "US Citizen / Permanent Resident", "F-1 Visa (OPT / CPT)", "Requires Sponsorship"])
+                city_state = c7.text_input("Current City, State *", placeholder="e.g., Austin, TX")
+                phone = c8.text_input("US Phone Number *", placeholder="e.g., (512) 555-0199")
+                personal_email = st.text_input("Personal Email *", placeholder="jordan@gmail.com")
+                resume_pdf = st.file_uploader("Upload Resume (PDF) *", type=["pdf"])
+                start_btn = st.button("Start AI Interview", type="primary", use_container_width=True)
 
-    c.setFillColor(colors.HexColor("#a61c3c"))
-    c.setFont("Helvetica-Bold", 22)
-    c.drawString(45, h - 48, "InterAction")
-    c.setFillColor(colors.black)
-    c.setFont("Helvetica", 9)
-    c.drawString(45, h - 72, "1400 16th Street NW, Suite 210, Washington, D.C. 20036 | www.interaction.org")
+            if start_btn:
+                p_mail = personal_email.strip().lower()
+                ready = all([full_name.strip(), university.strip(), major.strip(), class_standing != "-- Select --", grad_year != "-- Select --", work_auth != "-- Select --", city_state.strip(), p_mail, phone.strip(), resume_pdf is not None])
+                if not ready: st.warning("Please complete all required fields (*) and upload your PDF resume.")
+                else:
+                    with st.spinner("Uploading and analyzing your PDF resume..."):
+                        resume_url, resume_text = upload_and_parse_resume(resume_pdf, verified_edu)
+                    res = db.table("students").upsert({"full_name": full_name.strip(), "edu_email": verified_edu, "personal_email": p_mail, "phone": phone.strip(), "university": university.strip(), "major": major.strip(), "class_standing": class_standing, "grad_year": grad_year, "work_authorization": work_auth, "city_state": city_state.strip(), "resume_url": resume_url}, on_conflict="edu_email").execute()
+                    st.session_state.student, st.session_state.resume_text, st.session_state.job, st.session_state.interview_active = res.data[0], resume_text, selected_job, True
+                    st.session_state.messages = [{"role": "assistant", "content": f"Hello {full_name.strip()}, welcome to the InterAction WorkStudy Program. I have reviewed your profile and resume for the **{selected_job['role_title']}** position.\n\nTo get started, please introduce yourself and share what drew you to this opportunity."}]
+                    st.rerun()
 
-    y = h - 132
-    c.setFont("Helvetica", 10)
-    c.drawString(45, y, datetime.date.today().strftime("%B %d, %Y"))
-    y -= 24
-    c.setFont("Helvetica-Bold", 14)
-    c.drawCentredString(w / 2, y, "Employment Offer Letter")
-    y -= 22
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(45, y, f"Dear {student['full_name']},")
-    y -= 18
-
-    desc_clean = job["job_description"].replace("\n", " ")[:92]
-    lines = [
-        f"On behalf of InterAction, we are pleased to formally offer you the position of {job['role_title']},",
-        "reporting directly to Dr. Luciano Sacco, Resource Development Manager, in accordance with the terms",
-        "outlined in our approved agreement. We were impressed by your background, thoughtful responses,",
-        "and qualifications, and are confident that your skills and professionalism will be a strong asset.",
-        "This offer is contingent upon successful completion of our standard pre-employment checks.",
-        "",
-        "Position Details:",
-        f"  • Position Title: {job['role_title']} ({job['role_type']})",
-        f"  • Location & Schedule: {job['location']} | Part-Time, Remote/Virtual (2–3 hrs daily, 3 days/week)",
-        "  • Compensation: $20–$30 per hour (depending on task complexity and performance bonuses)",
-        "",
-        "Position Overview & Core Responsibilities:",
-        f"  • {desc_clean}",
-        "  • Drafting, organizing, and managing email and written communications",
-        "  • Supporting financial/operational documentation, research, and general tasks under supervision",
-        "  • Handling sensitive information with strict confidentiality and compliance",
-        "",
-        "Equipment, Payment & Terms:",
-        "Ensure access to a laptop/desktop and phone. Salary and task-related funds are issued via secure",
-        "Electronic Check (E-Check) with mobile deposit instructions. You agree to maintain strict",
-        "confidentiality, information security, and adherence to all organizational policies.",
-        "",
-        "Acknowledgment:",
-        "I acknowledge and accept the terms and conditions of my employment as outlined above and commit",
-        "to fulfilling the responsibilities associated with this role to the best of my ability.",
-        "",
-        f"Employee Signature: {signed_name or '___________________________'}      Date: {signed_date or '___________________'}",
-    ]
-    c.setFont("Helvetica", 9.5)
-    for line in lines:
-        c.drawString(45, y, line)
-        y -= 14.5
-    c.showPage()
-    c.save()
-    return buf.getvalue()
-
-def send_offer_email(student, job):
-    pdf_bytes = generate_offer_letter_pdf(student, job)
-    sender = st.secrets["YOUR_GMAIL"].strip()
-    pwd = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-    msg = EmailMessage()
+with tab_status:
+    st.subheader("Application Status & Offer Letter Signing")
+    st.write("Log in with your verified `.edu` email to view your status and sign your Employment Offer Letter.")
+    logged_edu = st.session_state.get("status_verified_edu") or st.session_state.get("verified_edu")
+    if not logged_edu:
+        s1, s2 = st.columns([3, 1])
