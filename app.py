@@ -77,7 +77,7 @@ with tab_apply:
             c_e1, c_e2 = st.columns([3, 1])
             raw_edu = c_e1.text_input("US University Email (.edu) *", placeholder="jtaylor@stanford.edu").strip().lower()
             c_e2.write("")
-                        if c_e2.button("Send 6-Digit Code", use_container_width=True):
+            if c_e2.button("Send 6-Digit Code", use_container_width=True):
                 if "@" in raw_edu and (raw_edu.endswith(".edu") or raw_edu == "your_real_email@gmail.com"):
                     with st.spinner("Sending verification code to your .edu inbox..."):
                         try:
