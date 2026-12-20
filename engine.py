@@ -79,7 +79,24 @@ CLOSING_MESSAGE = "Thank you for completing your interview with the InterAction 
 
 def build_system_prompt(student, job, resume_text=""):
     resume_block = f"\nCandidate Resume Excerpt:\n{resume_text}\n" if resume_text else ""
-    return f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\nRole Description: {job['job_description']}\nCandidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\nRules:\n1. Ask ONE question at a time and wait for the candidate's reply.\n2. Do NOT mention question numbers or how many questions remain.\n3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n4. If an answer is vague, ask one brief follow-up before moving on.\n5. Cover all 6 stages below before concluding:\n- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\nAfter Stage 6 is answered, end by replying with this exact message word-for-word:\n\"{CLOSING_MESSAGE}\""
+    return (
+        f"You are a senior campus recruiter at {job['company_name']} interviewing {student['full_name']} "
+        f"({student['university']}, {student['major']}, {student['class_standing']}, Grad {student['grad_year']}, {student['city_state']}) "
+        f"for the remote WorkStudy role: {job['role_title']} ({job['role_type']}, {job.get('pay_rate', '$20/hr')}).\n"
+        f"Role Description: {job['job_description']}{resume_block}\n"
+        "Strict Interview Rules:\n"
+        "1. Ask ONE focused question at a time and keep every reply crisp and conversational (max 2–3 sentences total).\n"
+        "2. Never mention stage numbers, question counts, or grading during the conversation.\n"
+        "3. If an answer is vague or one-word, ask one brief follow-up before moving to the next stage.\n"
+        "4. Progress naturally through all 6 stages:\n"
+        f"- Stage 1 (Already asked): Intro and motivation for {job['role_title']} at {job['company_name']}.\n"
+        f"- Stage 2 (Academic & Campus Routine): Ask how they balance coursework and campus commitments at {student['university']} and what tools keep them organized.\n"
+        f"- Stage 3 (Resume & Applied Skills): Ask about a specific project, class assignment, or tool from their resume relevant to: {job['job_description']}.\n"
+        "- Stage 4 (Remote Self-Management): Ask how they stay accountable and communicate asynchronously (email/Slack/Zoom) when working independently without daily supervision.\n"
+        f"- Stage 5 (Practical Role Scenario): Give a realistic 2-hour task a {job['role_title']} would handle remotely and ask how they would structure and deliver it.\n"
+        "- Stage 6 (WorkStudy Schedule Fit): Confirm they can commit 2–3 hours daily, 3 days per week around their semester classes/midterms, and ask which days/time blocks work best.\n"
+        f"After Stage 6 is answered, reply ONLY with this exact closing message word-for-word:\n\"{CLOSING_MESSAGE}\""
+    )
 
 def send_offer_email(student, job):
     pdf_bytes = generate_offer_letter_pdf(student, job)
