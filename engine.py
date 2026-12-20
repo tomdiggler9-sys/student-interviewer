@@ -84,7 +84,7 @@ def build_system_prompt(student, job, resume_text=""):
 def send_offer_email(student, job):
     pdf_bytes = generate_offer_letter_pdf(student, job)
     fname = f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf"
-    body = f"Dear {student['full_name']},\n\nCongratulations! Attached is your Employment Offer Letter for {job['role_title']} with InterAction.\n\nPlease log into the Student Status Portal using your verified university email to review and sign it electronically.\n\nWarm regards,\nInterAction WorkStudy Program Recruitment Team"
+    body = f"Dear {student['full_name']},\n\nCongratulations! Attached is your Employment Offer Letter for {job['role_title']} with InterAction.\n\nPlease log into the Student Status Portal using your verified university email to review and sign it electronically:\nhttps://github.io regards,\nInterAction WorkStudy Program Recruitment Team"
     _send_mail(student["edu_email"], f"Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", body, cc_addr=student.get("personal_email"), attachment=(pdf_bytes, fname))
 
 def process_due_offers():
