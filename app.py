@@ -65,14 +65,27 @@ if st.session_state.get("interview_active"):
 tab_apply, tab_status = st.tabs(["🎓 Browse Roles & Apply", "📋 Student Status & Offer Signing"])
 
 with tab_apply:
+    m1, m2, m3 = st.columns(3)
+    m1.metric("📅 Flexible Schedule", "2–3 Hrs / Day", "3 Days per Week")
+    m2.metric("💻 Work Format", "100% Remote", "Built Around Classes")
+    m3.metric("💵 Compensation", "Paid Hourly", "Bi-Weekly Payroll")
+    st.divider()
+
     jobs = db.table("jobs").select("*").eq("is_active", True).order("created_at", desc=True).execute().data
     if not jobs:
         st.info("No open roles are currently posted. Please check back soon!")
     else:
         st.subheader("1. Select an Open WorkStudy Role")
-        job_map = {f"{j['role_title']} — {j['company_name']} ({j['location']} • {j['role_type']})": j for j in jobs}
+        job_map = {f"{j['role_title']} — {j['company_name']}": j for j in jobs}
         selected_job = job_map[st.selectbox("Available Positions", list(job_map.keys()))]
-        with st.expander("View Role Description", expanded=True): st.write(selected_job["job_description"])
+        with st.container(border=True):
+            c_j1, c_j2, c_j3 = st.columns(3)
+            c_j1.markdown(f"**📍 Location:**\n{selected_job['location']}")
+            c_j2.markdown(f"**🕒 Type:**\n{selected_job['role_type']}")
+            c_j3.markdown(f"**💰 Pay Rate:**\n{selected_job.get('pay_rate') or '$20–$30/hr'}")
+            st.divider()
+            st.markdown("**Role Overview & Responsibilities**")
+            st.write(selected_job["job_description"])
 
         st.subheader("2. Verify Your .edu Email")
         verified_edu = st.session_state.get("verified_edu")
