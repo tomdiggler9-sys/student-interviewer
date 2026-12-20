@@ -3,7 +3,7 @@ import streamlit as st
 from engine import (
     get_db, render_header, send_edu_otp, upload_and_parse_resume,
     ask_gemini, build_system_prompt, score_and_save_interview,
-    process_due_offers, generate_offer_letter_pdf
+    process_due_offers, generate_offer_letter_pdf, _send_mail
 )
 
 st.set_page_config(page_title="InterAction WorkStudy Program", page_icon="🎓", layout="centered")
@@ -23,7 +23,12 @@ def show_offer_popup(student, job, app_row):
         if sig.strip().lower() == student["full_name"].strip().lower():
             now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
             db.table("interviews").update({"signed_name": sig.strip(), "signed_at": now_utc, "employment_status": "Hired (Offer Signed)"}).eq("id", app_row["id"]).execute()
+                        db.table("interviews").update({"signed_name": sig.strip(), "signed_at": now_utc, "employment_status": "Hired (Offer Signed)"}).eq("id", app_row["id"]).execute()
+            try:
+                _send_mail(st.secrets["YOUR_GMAIL"].strip(), f"[OFFER SIGNED] {student['full_name']} — {job['role_title']}", f"{student['full_name']} ({student['edu_email']} | {student['university']}) electronically signed the Offer Letter for {job['role_title']} on {now_utc[:10]}.")
+            except Exception: pass
             st.success("Offer letter signed and recorded! Welcome to InterAction.")
+
             st.rerun()
         else:
             st.warning(f"Please type your exact full name ({student['full_name']}) to sign.")
