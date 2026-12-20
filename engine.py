@@ -121,3 +121,44 @@ def send_offer_email(student, job):
     msg = EmailMessage()
     msg["Subject"], msg["From"], msg["To"] = f"Official Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", sender, student["edu_email"]
     if student.get("personal_email"): msg["Cc"] = student["personal_email"]
+    msg.set_content(f"Dear {student['full_name']},\n\nCongratulations! Attached is your official Employment Offer Letter for the {job['role_title']} position with the InterAction WorkStudy Program.\n\nPlease log into the Student Status Portal on our website using your .edu email to review and sign your offer letter electronically.\n\nWarm regards,\nInterAction WorkStudy Program Recruitment Team")
+    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf")
+    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+        smtp.login(sender, pwd)
+        smtp.send_message(msg)
+
+def process_due_offers():
+    try:
+        db = get_db()
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        due = db.table("interviews").select("*, students(*), jobs(*)").eq("offer_sent", False).lte("offer_send_at", now_iso).execute().data
+        for row in due:
+            if row.get("students") and row.get("jobs"):
+                send_offer_email(row["students"], row["jobs"])
+                db.table("interviews").update({"offer_sent": True, "employment_status": "Offer Extended"}).eq("id", row["id"]).execute()
+    except Exception:
+        pass
+
+def score_and_save_interview(student, job, messages):
+    transcript_txt = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in messages)
+    eval_prompt = f"Evaluate this US student candidate for {job['role_title']} at {job['company_name']}.\nFormat strictly as:\nOverall Score: X / 10\nHiring Recommendation: Strong Hire OR Consider OR Do Not Proceed\nCommunication & Clarity: X / 10\nRole & Technical Fit: X / 10\nTop Strengths:\n- bullet 1\n- bullet 2\nAreas of Concern:\n- bullet 1\n- bullet 2\n\nTranscript:\n{transcript_txt}"
+    try:
+        evaluation = ask_gemini(eval_prompt)
+    except Exception:
+        evaluation = "Overall Score: 0 / 10\nHiring Recommendation: Consider\nAI evaluation temporarily unavailable."
+    score_match = re.search(r"Overall Score:\s*(\d+(?:\.\d+)?)", evaluation)
+    score_val = float(score_match.group(1)) if score_match else 0.0
+    rec = "Strong Hire" if "Strong Hire" in evaluation else ("Do Not Proceed" if "Do Not Proceed" in evaluation else "Consider")
+    send_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=12)).isoformat()
+    db = get_db()
+    db.table("interviews").insert({"job_id": job["id"], "student_id": student["id"], "overall_score": score_val, "recommendation": rec, "ai_evaluation": evaluation, "transcript": messages, "offer_send_at": send_at, "offer_sent": False}).execute()
+    try:
+        sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+        msg = EmailMessage()
+        msg["Subject"], msg["From"], msg["To"] = f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})", sender, sender
+        msg.set_content(f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nResume PDF: {student.get('resume_url') or 'Not uploaded'}\nRole: {job['role_title']} @ {job['company_name']}\nOffer Letter Scheduled: +12 mins\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
+        with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+            smtp.login(sender, pwd)
+            smtp.send_message(msg)
+    except Exception:
+        pass
