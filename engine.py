@@ -4,12 +4,10 @@ from email.message import EmailMessage
 import streamlit as st
 from PIL import Image
 from pypdf import PdfReader
-from reportlab.lib.pagesizes import letter
-from reportlab.pdfgen import canvas
-from reportlab.lib import colors
 from supabase import create_client
 from google import genai
 from google.genai import types
+from offer_pdf import generate_offer_letter_pdf
 
 @st.cache_resource
 def get_db():
@@ -71,44 +69,6 @@ def build_system_prompt(student, job, resume_text=""):
     resume_block = f"\nCandidate Resume Excerpt:\n{resume_text}\n" if resume_text else ""
     return f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\nRole Description: {job['job_description']}\nCandidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\nRules:\n1. Ask ONE question at a time and wait for the candidate's reply.\n2. Do NOT mention question numbers or how many questions remain.\n3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n4. If an answer is vague, ask one brief follow-up before moving on.\n5. Cover all 6 stages below before concluding:\n- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\nAfter Stage 6 is answered, end by replying with this exact message word-for-word:\n\"{CLOSING_MESSAGE}\""
 
-def generate_offer_letter_pdf(student, job, signed_name="", signed_date=""):
-    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=letter); w, h = letter
-    p = c.beginPath(); p.moveTo(0, h); p.lineTo(w, h); p.lineTo(w, h - 75); p.lineTo(0, h - 105); p.close()
-    c.setFillColor(colors.HexColor("#9bc58d")); c.drawPath(p, fill=1, stroke=0)
-    c.setFillColor(colors.HexColor("#a61c3c")); c.setFont("Helvetica-Bold", 22); c.drawString(45, h - 48, "InterAction")
-    c.setFillColor(colors.black); c.setFont("Helvetica", 9); c.drawString(45, h - 72, "1400 16th Street NW, Suite 210, Washington, D.C. 20036 | www.interaction.org")
-    y = h - 132; c.setFont("Helvetica", 10); c.drawString(45, y, datetime.date.today().strftime("%B %d, %Y")); y -= 24
-    c.setFont("Helvetica-Bold", 14); c.drawCentredString(w / 2, y, "Employment Offer Letter"); y -= 22
-    c.setFont("Helvetica-Bold", 10); c.drawString(45, y, f"Dear {student['full_name']},"); y -= 18
-    desc_clean = job["job_description"].replace("\n", " ")[:92]
-    lines = [
-        f"On behalf of InterAction, we are pleased to formally offer you the position of {job['role_title']},",
-        "reporting directly to Dr. Luciano Sacco, Resource Development Manager, pursuant to our approved",
-        "WorkStudy program agreement. We were impressed by your qualifications and interview performance,",
-        "and we are confident your contributions will be a valuable addition to our organization.",
-        "This offer is contingent upon satisfactory completion of standard pre-employment verification.", "",
-        "Position Details:", f"  • Position Title: {job['role_title']} ({job['role_type']})",
-        "  • Work Arrangement & Schedule: Part-Time, Remote/Virtual (2–3 hours daily, 3 days per week)",
-        "  • Compensation: $20–$30 per hour (commensurate with task complexity and performance bonuses)", "",
-        "Position Overview & Core Responsibilities:", f"  • {desc_clean}",
-        "  • Drafting, organizing, and managing professional email and written correspondence",
-        "  • Supporting financial documentation, research, and operational record-keeping under supervision",
-        "  • Maintaining strict confidentiality and data security across all assigned tasks", "",
-        "Equipment, Compensation Disbursement & Compliance:",
-        "You are required to maintain reliable access to a laptop or desktop computer and a reachable phone.",
-        "Compensation and approved task-related funds are disbursed via secure Electronic Check (E-Check)",
-        "with mobile deposit instructions. Acceptance requires adherence to all confidentiality, information",
-        "security, and workplace conduct standards.", "",
-        "Acknowledgment & Acceptance:",
-        "By signing below, I acknowledge and accept the terms and conditions of this offer and commit to",
-        "performing the duties of this role with integrity and professionalism.", "",
-        f"Employee Signature: {signed_name or '___________________________'}      Date: {signed_date or '___________________'}",
-    ]
-    c.setFont("Helvetica", 9.5)
-    for line in lines: c.drawString(45, y, line); y -= 14.5
-    c.showPage(); c.save()
-    return buf.getvalue()
-
 def send_offer_email(student, job):
     pdf_bytes = generate_offer_letter_pdf(student, job)
     sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
@@ -116,3 +76,37 @@ def send_offer_email(student, job):
     msg["Subject"], msg["From"], msg["To"] = f"Official Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", sender, student["edu_email"]
     if student.get("personal_email"): msg["Cc"] = student["personal_email"]
     msg.set_content(f"Dear {student['full_name']},\n\nCongratulations! Attached is your official Employment Offer Letter for {job['role_title']}.\n\nPlease log into the Student Status Portal using your .edu email to sign it electronically.\n\nWarm regards,\nInterAction WorkStudy Program Recruitment Team")
+    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf")
+    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+        smtp.login(sender, pwd); smtp.send_message(msg)
+
+def process_due_offers():
+    try:
+        db = get_db()
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        due = db.table("interviews").select("*, students(*), jobs(*)").eq("offer_sent", False).lte("offer_send_at", now_iso).execute().data
+        for row in due:
+            if row.get("students") and row.get("jobs"):
+                send_offer_email(row["students"], row["jobs"])
+                db.table("interviews").update({"offer_sent": True, "employment_status": "Offer Extended"}).eq("id", row["id"]).execute()
+    except Exception: pass
+
+def score_and_save_interview(student, job, messages):
+    transcript_txt = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in messages)
+    eval_prompt = f"Evaluate this US student candidate for {job['role_title']} at {job['company_name']}.\nFormat strictly as:\nOverall Score: X / 10\nHiring Recommendation: Strong Hire OR Consider OR Do Not Proceed\nCommunication & Clarity: X / 10\nRole & Technical Fit: X / 10\nTop Strengths:\n- bullet 1\n- bullet 2\nAreas of Concern:\n- bullet 1\n- bullet 2\n\nTranscript:\n{transcript_txt}"
+    try: evaluation = ask_gemini(eval_prompt)
+    except Exception: evaluation = "Overall Score: 0 / 10\nHiring Recommendation: Consider\nAI evaluation temporarily unavailable."
+    score_match = re.search(r"Overall Score:\s*(\d+(?:\.\d+)?)", evaluation)
+    score_val = float(score_match.group(1)) if score_match else 0.0
+    rec = "Strong Hire" if "Strong Hire" in evaluation else ("Do Not Proceed" if "Do Not Proceed" in evaluation else "Consider")
+    send_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=12)).isoformat()
+    db = get_db()
+    db.table("interviews").insert({"job_id": job["id"], "student_id": student["id"], "overall_score": score_val, "recommendation": rec, "ai_evaluation": evaluation, "transcript": messages, "offer_send_at": send_at, "offer_sent": False}).execute()
+    try:
+        sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+        msg = EmailMessage()
+        msg["Subject"], msg["From"], msg["To"] = f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})", sender, sender
+        msg.set_content(f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nResume PDF: {student.get('resume_url') or 'Not uploaded'}\nRole: {job['role_title']} @ {job['company_name']}\nOffer Letter Scheduled: +12 mins\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
+        with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+            smtp.login(sender, pwd); smtp.send_message(msg)
+    except Exception: pass
