@@ -1,7 +1,7 @@
 from pathlib import Path
 import io, time, smtplib, re, random, datetime
 from email.message import EmailMessage
-from email.utils import format_addr, formatdate, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 import streamlit as st
 from PIL import Image
 from pypdf import PdfReader
@@ -24,7 +24,7 @@ def _send_mail(to_addr, subject, body, cc_addr=None, attachment=None):
     sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = format_addr(("InterAction WorkStudy Program", sender))
+    msg["From"] = formataddr(("InterAction WorkStudy Program", sender))
     msg["Reply-To"] = sender
     msg["To"] = to_addr
     if cc_addr: msg["Cc"] = cc_addr
@@ -33,7 +33,7 @@ def _send_mail(to_addr, subject, body, cc_addr=None, attachment=None):
     msg.set_content(body)
     if attachment:
         msg.add_attachment(attachment[0], maintype="application", subtype="pdf", filename=attachment[1])
-    with smtplib.SMTP_SSL("https://gmail.com", 465, timeout=30) as smtp:
+    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
         smtp.login(sender, pwd); smtp.send_message(msg)
 
 def render_header(title_text, subtitle_text):
