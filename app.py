@@ -138,7 +138,7 @@ with tab_status:
         login_edu = s1.text_input("Registered University Email (.edu)", key="st_edu").strip().lower()
         s2.write("")
         if s2.button("Send Login Code", use_container_width=True):
-                        if "@" in login_edu and login_edu.endswith(".edu"):
+            if "@" in login_edu and login_edu.endswith(".edu"):
                 try:
                     st.session_state.st_otp = send_edu_otp(login_edu)
                     st.session_state.st_pending = login_edu
