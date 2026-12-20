@@ -134,3 +134,44 @@ with tab_status:
     logged_edu = st.session_state.get("status_verified_edu") or st.session_state.get("verified_edu")
     if not logged_edu:
         s1, s2 = st.columns([3, 1])
+        login_edu = s1.text_input("Registered University Email (.edu)", key="st_edu").strip().lower()
+        s2.write("")
+        if s2.button("Send Login Code", use_container_width=True):
+            if "@" in login_edu and login_edu.endswith((".edu", "@gmail.com")):
+                try:
+                    st.session_state.st_otp = send_edu_otp(login_edu)
+                    st.session_state.st_pending = login_edu
+                    st.success(f"Sent login code to {login_edu}!")
+                except Exception as e: st.error(f"Error: {e}")
+            else: st.warning("Please enter a valid .edu email.")
+        if st.session_state.get("st_otp"):
+            v1, v2 = st.columns([3, 1])
+            code_in = v1.text_input("Enter 6-Digit Login Code", max_chars=6, key="st_code")
+            v2.write("")
+            if v2.button("Log In", type="primary", use_container_width=True):
+                if code_in.strip() == st.session_state.st_otp:
+                    st.session_state.status_verified_edu = st.session_state.st_pending
+                    st.rerun()
+                else: st.error("Invalid code.")
+    else:
+        st.success(f"Logged in as **{logged_edu}**")
+        stu_rows = db.table("students").select("*").eq("edu_email", logged_edu).execute().data
+        if not stu_rows:
+            st.info("No application found for this email yet. Apply under Browse Roles & Apply first!")
+        else:
+            stu = stu_rows[0]
+            apps = db.table("interviews").select("*").eq("student_id", stu["id"]).order("created_at", desc=True).execute().data
+            if not apps:
+                st.info("Your profile is saved, but no completed interview was found yet.")
+            for a in apps:
+                j_rows = db.table("jobs").select("*").eq("id", a["job_id"]).execute().data
+                jb = j_rows[0] if j_rows else {"role_title": "WorkStudy Role", "company_name": "InterAction", "pay_rate": "$20/hr"}
+                with st.container(border=True):
+                    st.markdown(f"**{jb['role_title']}** — {jb['company_name']}  |  Status: **{a.get('employment_status', 'Under Review')}**")
+                    if a.get("signed_name"):
+                        st.success(f"Signed electronically by **{a['signed_name']}** on {a['signed_at'][:10]}")
+                    elif a.get("offer_sent"):
+                        if st.button("✍️ Review & Sign Official Offer Letter", key=f"sign_{a['id']}", type="primary"):
+                            show_offer_popup(stu, jb, a)
+                    else:
+                        st.info("Your interview is complete! Your official Offer Letter will appear here (and in your inbox) within 10–15 minutes.")
