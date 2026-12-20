@@ -78,12 +78,13 @@ with tab_apply:
             raw_edu = c_e1.text_input("US University Email (.edu) *", placeholder="jtaylor@stanford.edu").strip().lower()
             c_e2.write("")
             if c_e2.button("Send 6-Digit Code", use_container_width=True):
-                if "@" in raw_edu and (raw_edu.endswith(".edu") or raw_edu == "tomdiggler9@gmail.com"):
+                if "@" in raw_edu and raw_edu.endswith(".edu"):
                     with st.spinner("Sending verification code to your .edu inbox..."):
                         try:
                             st.session_state.pending_otp = send_edu_otp(raw_edu)
                             st.session_state.pending_edu = raw_edu
                             st.success(f"Sent a 6-digit code to {raw_edu}!")
+                            st.caption("Didn't see it within 60 seconds? Check your university Junk or Spam folder.")
                         except Exception as e: st.error(f"Could not send email: {e}")
                 else: st.warning("Please enter a valid US university email ending in .edu.")
 
@@ -137,7 +138,7 @@ with tab_status:
         login_edu = s1.text_input("Registered University Email (.edu)", key="st_edu").strip().lower()
         s2.write("")
         if s2.button("Send Login Code", use_container_width=True):
-            if "@" in login_edu and login_edu.endswith((".edu", "@gmail.com")):
+                        if "@" in login_edu and login_edu.endswith(".edu"):
                 try:
                     st.session_state.st_otp = send_edu_otp(login_edu)
                     st.session_state.st_pending = login_edu
