@@ -23,17 +23,12 @@ MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
 def _send_mail(to_addr, subject, body, cc_addr=None, attachment=None):
     sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
     msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = formataddr(("InterAction WorkStudy Program", sender))
-    msg["Reply-To"] = sender
-    msg["To"] = to_addr
+    msg["Subject"], msg["From"], msg["Reply-To"], msg["To"] = subject, formataddr(("InterAction WorkStudy Program", sender)), sender, to_addr
     if cc_addr: msg["Cc"] = cc_addr
-    msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=sender.split("@")[-1])
+    msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain=sender.split("@")[-1])
     msg.set_content(body)
-    if attachment:
-        msg.add_attachment(attachment[0], maintype="application", subtype="pdf", filename=attachment[1])
-    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+    if attachment: msg.add_attachment(attachment[0], maintype="application", subtype="pdf", filename=attachment[1])
+    with smtplib.SMTP_SSL("https://gmail.com", 465, timeout=30) as smtp:
         smtp.login(sender, pwd); smtp.send_message(msg)
 
 def render_header(title_text, subtitle_text):
@@ -45,16 +40,15 @@ def render_header(title_text, subtitle_text):
         w, h = img.size; pixels = img.load(); bottom, left = h, 0
         while bottom > 10 and sum(pixels[w // 2, bottom - 1]) > 200: bottom -= 1
         while left < w - 10 and sum(pixels[left, h // 2]) > 200: left += 1
-        img = img.crop((left, 0, w, bottom))
         st.markdown('<div class="brand-banner">', unsafe_allow_html=True)
-        try: st.image(img, width="stretch")
-        except TypeError: st.image(img, use_container_width=True)
+        try: st.image(img.crop((left, 0, w, bottom)), width="stretch")
+        except TypeError: st.image(img.crop((left, 0, w, bottom)), use_container_width=True)
         st.markdown('</div>', unsafe_allow_html=True)
     st.title(title_text); st.caption(subtitle_text); st.divider()
 
 def send_edu_otp(edu_email):
     code = f"{random.randint(100000, 999999)}"
-    _send_mail(edu_email, f"{code} is your InterAction WorkStudy Program verification code", f"Hello,\n\nYour InterAction WorkStudy Program 6-digit verification code is: {code}\n\nEnter this code on the student portal to verify your university email address.\n\nInterAction WorkStudy Team")
+    _send_mail(edu_email, f"{code} is your InterAction WorkStudy Program verification code", f"Hello,\n\nYour InterAction WorkStudy Program 6-digit verification code is: {code}\n\nThis code expires in 10 minutes.\n\nInterAction WorkStudy Team")
     return code
 
 def upload_and_parse_resume(uploaded_file, edu_email):
@@ -80,11 +74,8 @@ CLOSING_MESSAGE = "Thank you for completing your interview with the InterAction 
 def build_system_prompt(student, job, resume_text=""):
     resume_block = f"\nCandidate Resume Excerpt:\n{resume_text}\n" if resume_text else ""
     return (
-        f"You are a senior campus recruiter at {job['company_name']} interviewing {student['full_name']} "
-        f"({student['university']}, {student['major']}, {student['class_standing']}, Grad {student['grad_year']}, {student['city_state']}) "
-        f"for the remote WorkStudy role: {job['role_title']} ({job['role_type']}, {job.get('pay_rate', '$20/hr')}).\n"
-        f"Role Description: {job['job_description']}{resume_block}\n"
-        "Strict Interview Rules:\n"
+        f"You are a senior campus recruiter at {job['company_name']} interviewing {student['full_name']} ({student['university']}, {student['major']}, {student['class_standing']}, Grad {student['grad_year']}, {student['city_state']}) for the remote WorkStudy role: {job['role_title']} ({job['role_type']}, {job.get('pay_rate', '$20/hr')}).\n"
+        f"Role Description: {job['job_description']}{resume_block}\nStrict Interview Rules:\n"
         "1. Ask ONE focused question at a time and keep every reply crisp and conversational (max 2–3 sentences total).\n"
         "2. Never mention stage numbers, question counts, or grading during the conversation.\n"
         "3. If an answer is vague or one-word, ask one brief follow-up before moving to the next stage.\n"
@@ -107,8 +98,7 @@ def send_offer_email(student, job):
 def process_due_offers():
     try:
         db = get_db()
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        due = db.table("interviews").select("*, students(*), jobs(*)").eq("offer_sent", False).lte("offer_send_at", now_iso).execute().data
+        due = db.table("interviews").select("*, students(*), jobs(*)").eq("offer_sent", False).lte("offer_send_at", datetime.datetime.now(datetime.timezone.utc).isoformat()).execute().data
         for row in due:
             if row.get("students") and row.get("jobs"):
                 send_offer_email(row["students"], row["jobs"])
@@ -123,10 +113,8 @@ def score_and_save_interview(student, job, messages):
     score_match = re.search(r"Overall Score:\s*(\d+(?:\.\d+)?)", evaluation)
     score_val = float(score_match.group(1)) if score_match else 0.0
     rec = "Strong Hire" if "Strong Hire" in evaluation else ("Do Not Proceed" if "Do Not Proceed" in evaluation else "Consider")
-    send_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=12)).isoformat()
-    db = get_db()
-    db.table("interviews").insert({"job_id": job["id"], "student_id": student["id"], "overall_score": score_val, "recommendation": rec, "ai_evaluation": evaluation, "transcript": messages, "offer_send_at": send_at, "offer_sent": False}).execute()
+    qualified = score_val >= 5.0 and rec != "Do Not Proceed"
+    send_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=12)).isoformat() if qualified else None
+    status = "Pending Offer" if qualified else "Under Review"
+    get_db().table("interviews").insert({"job_id": job["id"], "student_id": student["id"], "overall_score": score_val, "recommendation": rec, "ai_evaluation": evaluation, "transcript": messages, "offer_send_at": send_at, "offer_sent": False, "employment_status": status}).execute()
     try:
-        sender = st.secrets["YOUR_GMAIL"].strip()
-        _send_mail(sender, f"[{rec} | {score_val}/10] {job['role_title']} - {student['full_name']} ({student['university']})", f"Candidate: {student['full_name']} ({student['edu_email']})\nUniversity: {student['university']} | {student['major']} ({student['class_standing']}, {student['grad_year']})\nWork Auth: {student['work_authorization']}\nResume PDF: {student.get('resume_url') or 'Not uploaded'}\nRole: {job['role_title']} @ {job['company_name']}\nOffer Letter Scheduled: +12 mins\n\n{evaluation}\n\nTRANSCRIPT:\n{transcript_txt}")
-    except Exception: pass
