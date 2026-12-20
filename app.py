@@ -114,7 +114,7 @@ with tab_apply:
                 phone = c8.text_input("US Phone Number *", placeholder="e.g., (512) 555-0199")
                 personal_email = st.text_input("Personal Email *", placeholder="jordan@gmail.com")
                 resume_pdf = st.file_uploader("Upload Resume (PDF) *", type=["pdf"])
-                start_btn = st.button("Start AI Interview", type="primary", use_container_width=True)
+                start_btn = st.button("Start Interview", type="primary", use_container_width=True)
 
             if start_btn:
                 p_mail = personal_email.strip().lower()
