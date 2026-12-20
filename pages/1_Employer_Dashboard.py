@@ -1,142 +1,67 @@
-import smtplib
-from email.message import EmailMessage
+import io, csv
 import streamlit as st
-import pandas as pd
-from engine import get_db, render_header
+from engine import get_db, render_header, send_offer_email, process_due_offers
 
-st.set_page_config(page_title="Employer Dashboard | Interaction Campus", page_icon="🏢", layout="wide")
-render_header("Employer Recruiter Portal", "Manage US Campus Roles, Candidate Statuses & Student Records")
+st.set_page_config(page_title="Employer Dashboard | InterAction", page_icon="🏢", layout="wide")
+render_header("Employer Recruiting Dashboard", "InterAction WorkStudy Program — Candidate Pipeline & Role Management")
+process_due_offers()
+db = get_db()
 
-if not st.session_state.get("employer_auth"):
-    pwd = st.text_input("Enter Employer / Admin Passcode", type="password")
+if not st.session_state.get("emp_auth"):
+    pwd = st.text_input("Enter Employer Passcode:", type="password")
     if st.button("Unlock Dashboard", type="primary"):
-        if pwd == st.secrets.get("EMPLOYER_PASSCODE", "Interaction2026"):
-            st.session_state.employer_auth = True
-            st.rerun()
-        else:
-            st.error("Incorrect passcode.")
+        if pwd == st.secrets["EMPLOYER_PASSCODE"].strip():
+            st.session_state.emp_auth = True; st.rerun()
+        st.error("Invalid passcode.")
     st.stop()
 
-def notify_student_status(student, job, new_status):
-    sender = st.secrets["YOUR_GMAIL"].strip()
-    pwd = st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
-    msg = EmailMessage()
-    msg["Subject"] = f"Application Update: {job['role_title']} at {job['company_name']}"
-    msg["From"] = sender
-    msg["To"] = student["edu_email"]
-    if student.get("personal_email"):
-        msg["Cc"] = student["personal_email"]
-    msg.set_content(
-        f"Hello {student['full_name']},\n\n"
-        f"Your application status for {job['role_title']} at {job['company_name']} has been updated to: {new_status}.\n\n"
-        "Our recruitment team will reach out shortly with any next steps.\n\n"
-        "Best regards,\nInteraction Campus Recruitment Team"
-    )
-    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
-        smtp.login(sender, pwd)
-        smtp.send_message(msg)
+t_pipe, t_stu, t_post = st.tabs(["📊 Ranked Candidate Pipeline", "🎓 Registered Student Directory", "➕ Post a New US Role"])
 
-db = get_db()
-tab1, tab2, tab3 = st.tabs(["📊 Ranked Candidate Pipeline", "🎓 Registered Student Directory", "➕ Post a New US Role"])
-
-with tab1:
-    rows = db.table("interviews").select("*, students(*), jobs(*)").order("overall_score", desc=True).execute().data
-    if not rows:
-        st.info("No student interviews completed yet.")
-    else:
-        flat = []
-        for r in rows:
+with t_pipe:
+    rows = db.table("interviews").select("*, students(*), jobs(*)").order("overall_score", desc=True).execute().data or []
+    f_status = st.selectbox("Filter by Status", ["All", "Under Review", "Pending Offer", "Offer Extended", "Hired (Offer Signed)"])
+    filtered = [r for r in rows if f_status == "All" or r.get("employment_status") == f_status]
+    if filtered:
+        buf = io.StringIO(); w = csv.writer(buf)
+        w.writerow(["Name", "University", "Edu Email", "Role", "Score", "Recommendation", "Status", "Signed Name", "Signed Date"])
+        for r in filtered:
             s, j = r.get("students") or {}, r.get("jobs") or {}
-            flat.append({
-                "Status": r.get("employment_status") or "Under Review",
-                "Score": r["overall_score"],
-                "AI Decision": r["recommendation"],
-                "Student": s.get("full_name"),
-                "University": s.get("university"),
-                "Major": s.get("major"),
-                "Standing": f"{s.get('class_standing')} ({s.get('grad_year')})",
-                "Work Auth": s.get("work_authorization"),
-                "Role": f"{j.get('role_title')} @ {j.get('company_name')}",
-                "EDU Email": s.get("edu_email"),
-                "Personal Email": s.get("personal_email"),
-                "Phone": s.get("phone"),
-                "City/State": s.get("city_state"),
-                "_raw": r,
-            })
-        df = pd.DataFrame(flat)
+            w.writerow([s.get("full_name"), s.get("university"), s.get("edu_email"), j.get("role_title"), r.get("overall_score"), r.get("recommendation"), r.get("employment_status"), r.get("signed_name", ""), (r.get("signed_at") or "")[:10]])
+        st.download_button("⬇️ Export Pipeline CSV", buf.getvalue(), "InterAction_Candidates.csv", "text/csv")
 
-        c1, c2, c3 = st.columns([2, 2, 1])
-        status_opts = ["Under Review", "Shortlisted", "2nd Round Interview", "Offer Extended", "Hired", "Rejected"]
-        status_filter = c1.multiselect("Filter by Employment Status", status_opts, default=status_opts)
-        min_score = c2.slider("Minimum AI Score", 0.0, 10.0, 0.0, 0.5)
-        export_df = df[df["Status"].isin(status_filter) & (df["Score"] >= min_score)].drop(columns=["_raw"])
-        c3.write("")
-        c3.download_button("⬇️ Export CSV", export_df.to_csv(index=False).encode("utf-8"), "student_applications.csv", "text/csv", use_container_width=True)
+    for r in filtered:
+        s, j = r.get("students") or {}, r.get("jobs") or {}
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([3, 2, 2])
+            c1.markdown(f"**{s.get('full_name')}** ({s.get('university')}) • `{r.get('overall_score')}/10` (`{r.get('recommendation')}`)\n\nRole: **{j.get('role_title')}** • Email: {s.get('edu_email')} • Phone: {s.get('phone')}")
+            statuses = ["Under Review", "Pending Offer", "Offer Extended", "Hired (Offer Signed)", "Rejected"]
+            cur = r.get("employment_status") if r.get("employment_status") in statuses else "Under Review"
+            new_st = c2.selectbox("Status", statuses, index=statuses.index(cur), key=f"st_{r['id']}")
+            if c2.button("Update Status", key=f"upd_{r['id']}"):
+                db.table("interviews").update({"employment_status": new_st}).eq("id", r["id"]).execute(); st.toast("Updated!"); st.rerun()
+            if cur == "Under Review" and c3.button("✉️ Approve & Email Offer Now", key=f"ovr_{r['id']}", type="primary"):
+                send_offer_email(s, j)
+                db.table("interviews").update({"offer_sent": True, "employment_status": "Offer Extended"}).eq("id", r["id"]).execute()
+                st.success(f"Offer emailed to {s.get('edu_email')}!"); st.rerun()
+            if s.get("resume_url"): c3.link_button("📄 View Resume PDF", s["resume_url"])
+            with st.expander("View AI Evaluation & Full Transcript"):
+                st.text(r.get("ai_evaluation", ""))
+                for m in (r.get("transcript") or []): st.markdown(f"**{m['role'].title()}:** {m['content']}")
 
-        filtered = df[df["Status"].isin(status_filter) & (df["Score"] >= min_score)]
-        st.dataframe(export_df, use_container_width=True, hide_index=True)
+with t_stu:
+    students = db.table("students").select("*").order("created_at", desc=True).execute().data or []
+    st.metric("Total Verified US Students", len(students))
+    st.dataframe(students, use_container_width=True)
 
-        st.divider()
-        st.subheader("Update Employment Status & Inspect Transcript")
-        names = [f"{row['Student']} ({row['University']}) — {row['Role']} [{row['Status']}]" for _, row in filtered.iterrows()]
-        if names:
-            pick = st.selectbox("Select Candidate", names)
-            chosen = filtered.iloc[names.index(pick)]["_raw"]
-            s_info, j_info = chosen["students"], chosen["jobs"]
-
-            u1, u2, u3 = st.columns([2, 1, 1])
-            curr_idx = status_opts.index(chosen.get("employment_status")) if chosen.get("employment_status") in status_opts else 0
-            new_status = u1.selectbox("Employment Status", status_opts, index=curr_idx)
-            send_alert = u2.checkbox("Email student update", value=False)
-            u3.write("")
-            if u3.button("Save Status", type="primary", use_container_width=True):
-                db.table("interviews").update({"employment_status": new_status}).eq("id", chosen["id"]).execute()
-                if send_alert:
-                    try:
-                        notify_student_status(s_info, j_info, new_status)
-                    except Exception as e:
-                        st.warning(f"Status saved, but email failed: {e}")
-                st.success(f"Updated {s_info['full_name']} to **{new_status}**!")
-                st.rerun()
-
-            col_a, col_b = st.columns(2)
-            with col_a:
-                st.markdown("### AI Hiring Scorecard")
-                st.write(chosen["ai_evaluation"])
-            with col_b:
-                st.markdown("### Full Interview Transcript")
-                for m in chosen["transcript"]:
-                    st.markdown(f"**{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}:** {m['content']}")
-
-with tab2:
-    st.subheader("All Logged-In & Verified .edu Students")
-    students = db.table("students").select("*").order("created_at", desc=True).execute().data
-    if not students:
-        st.info("No students have registered yet.")
-    else:
-        sdf = pd.DataFrame(students).drop(columns=["id"], errors="ignore")
-        st.download_button("⬇️ Download All Student Logins (CSV)", sdf.to_csv(index=False).encode("utf-8"), "verified_edu_students.csv", "text/csv")
-        st.dataframe(sdf, use_container_width=True, hide_index=True)
-
-with tab3:
-    st.subheader("Publish a New Internship or Entry-Level Role")
-    with st.form("new_job_form", clear_on_submit=True):
+with t_post:
+    with st.form("new_job_form"):
         c1, c2 = st.columns(2)
-        company = c1.text_input("Company Name *", placeholder="e.g., Acme Corp")
-        role = c2.text_input("Role Title *", placeholder="e.g., Product Management Intern")
+        role_title, company_name = c1.text_input("Role Title *", placeholder="WorkStudy Research Assistant"), c2.text_input("Organization *", value="InterAction")
         c3, c4, c5 = st.columns(3)
-        loc = c3.text_input("Location *", placeholder="e.g., San Francisco, CA or Remote (US)")
-        rtype = c4.selectbox("Role Type *", ["Summer Internship", "Fall/Spring Co-op", "Part-Time Campus Role", "Full-Time Entry Level"])
-        emp_email = c5.text_input("Recruiter Email *", placeholder="recruiting@company.com")
-        desc = st.text_area("Job Description & Key Skills *", height=140, placeholder="Describe day-to-day responsibilities and tools/skills the AI should test for...")
-        if st.form_submit_button("Publish Role to Student Job Board", type="primary"):
-            if all([company.strip(), role.strip(), loc.strip(), emp_email.strip(), desc.strip()]):
-                db.table("jobs").insert({
-                    "company_name": company.strip(), "role_title": role.strip(),
-                    "location": loc.strip(), "role_type": rtype,
-                    "job_description": desc.strip(), "employer_email": emp_email.strip(),
-                }).execute()
-                st.success(f"Published **{role}** at **{company}**! It is now live on the student job board.")
-            else:
-                st.warning("Please complete all fields before publishing.")
-
+        location, role_type, pay_rate = c3.text_input("Location *", value="Remote / Virtual (US)"), c4.text_input("Schedule *", value="Part-Time (2–3 hrs/day, 3 days/wk)"), c5.text_input("Pay Rate *", value="$22.00/hr")
+        job_desc = st.text_area("Role Overview & Responsibilities *")
+        if st.form_submit_button("Publish Role", type="primary"):
+            if all([role_title.strip(), company_name.strip(), location.strip(), role_type.strip(), pay_rate.strip(), job_desc.strip()]):
+                db.table("jobs").insert({"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}).execute()
+                st.success("Role published!"); st.rerun()
+            else: st.warning("Please fill in all fields.")
