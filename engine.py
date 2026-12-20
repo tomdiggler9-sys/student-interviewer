@@ -2,7 +2,7 @@ from pathlib import Path
 import io, time, smtplib, re, random, datetime
 from email.message import EmailMessage
 import streamlit as st
-from PIL import Image, ImageChops
+from PIL import Image
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -22,13 +22,7 @@ def get_ai():
 MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
 
 def render_header(title_text, subtitle_text):
-    st.markdown("""<style>
-    #MainMenu, footer {visibility: hidden;}
-    .block-container {padding-top: 1.5rem; padding-bottom: 3rem; max-width: 820px;}
-    .brand-banner {background-color: #252429; border: 1px solid #38373e; border-radius: 14px; padding: 14px 20px; margin-bottom: 1.25rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); overflow: hidden;}
-    div[data-testid="stImage"] {margin: 0 !important; padding: 0 !important; line-height: 0 !important;}
-    div[data-testid="stImage"] img {display: block; width: 100%; border-radius: 8px;}
-    </style>""", unsafe_allow_html=True)
+    st.markdown("""<style>#MainMenu,footer{visibility:hidden}.block-container{padding-top:1.5rem;padding-bottom:3rem;max-width:820px}.brand-banner{background-color:#252429;border:1px solid #38373e;border-radius:14px;padding:14px 20px;margin-bottom:1.25rem;box-shadow:0 8px 24px rgba(0,0,0,.25);overflow:hidden}div[data-testid="stImage"]{margin:0!important;padding:0!important;line-height:0!important}div[data-testid="stImage"] img{display:block;width:100%;border-radius:8px}</style>""", unsafe_allow_html=True)
     base = Path(__file__).parent
     header_img = next((f for d in [base, base / "assets", base / "images"] if d.exists() for f in sorted(d.iterdir()) if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and any(k in f.stem.lower() for k in ("header", "banner", "logo"))), None)
     if header_img:
@@ -51,12 +45,10 @@ def send_edu_otp(edu_email):
     code = f"{random.randint(100000, 999999)}"
     sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
     msg = EmailMessage()
-    msg["Subject"] = f"{code} is your InterAction WorkStudy Program verification code"
-    msg["From"], msg["To"] = sender, edu_email
+    msg["Subject"], msg["From"], msg["To"] = f"{code} is your InterAction WorkStudy Program verification code", sender, edu_email
     msg.set_content(f"Your InterAction WorkStudy Program 6-digit verification code is: {code}\n\nEnter this code on the portal to verify your .edu email address.")
     with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
-        smtp.login(sender, pwd)
-        smtp.send_message(msg)
+        smtp.login(sender, pwd); smtp.send_message(msg)
     return code
 
 def upload_and_parse_resume(uploaded_file, edu_email):
@@ -81,18 +73,7 @@ CLOSING_MESSAGE = "Thank you for completing your interview with the InterAction 
 
 def build_system_prompt(student, job, resume_text=""):
     resume_block = f"\nCandidate Resume Excerpt:\n{resume_text}\n" if resume_text else ""
-    return (
-        f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\n"
-        f"Role Description: {job['job_description']}\nCandidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\n"
-        "Rules:\n1. Ask ONE question at a time and wait for the candidate's reply.\n2. Do NOT mention question numbers or how many questions remain.\n3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n4. If an answer is vague, ask one brief follow-up before moving on.\n5. Cover all 6 stages below before concluding:\n"
-        f"- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n"
-        f"- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n"
-        f"- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n"
-        "- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n"
-        f"- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n"
-        "- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\n"
-        f'After Stage 6 is answered, end by replying with this exact message word-for-word:\n"{CLOSING_MESSAGE}"'
-    )
+    return f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\nRole Description: {job['job_description']}\nCandidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\nRules:\n1. Ask ONE question at a time and wait for the candidate's reply.\n2. Do NOT mention question numbers or how many questions remain.\n3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n4. If an answer is vague, ask one brief follow-up before moving on.\n5. Cover all 6 stages below before concluding:\n- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\nAfter Stage 6 is answered, end by replying with this exact message word-for-word:\n\"{CLOSING_MESSAGE}\""
 
 def generate_offer_letter_pdf(student, job, signed_name="", signed_date=""):
     buf = io.BytesIO()
@@ -138,6 +119,5 @@ def send_offer_email(student, job):
     pdf_bytes = generate_offer_letter_pdf(student, job)
     sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
     msg = EmailMessage()
-    msg["Subject"] = f"Official Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program"
-    msg["From"], msg["To"] = sender, student["edu_email"]
+    msg["Subject"], msg["From"], msg["To"] = f"Official Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", sender, student["edu_email"]
     if student.get("personal_email"): msg["Cc"] = student["personal_email"]
