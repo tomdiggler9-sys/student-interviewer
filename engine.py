@@ -27,9 +27,7 @@ def render_header(title_text, subtitle_text):
     header_img = next((f for d in [base, base / "assets", base / "images"] if d.exists() for f in sorted(d.iterdir()) if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and any(k in f.stem.lower() for k in ("header", "banner", "logo"))), None)
     if header_img:
         img = Image.open(header_img).convert("RGB")
-        w, h = img.size
-        pixels = img.load()
-        bottom, left = h, 0
+        w, h = img.size; pixels = img.load(); bottom, left = h, 0
         while bottom > 10 and sum(pixels[w // 2, bottom - 1]) > 200: bottom -= 1
         while left < w - 10 and sum(pixels[left, h // 2]) > 200: left += 1
         img = img.crop((left, 0, w, bottom))
@@ -37,9 +35,7 @@ def render_header(title_text, subtitle_text):
         try: st.image(img, width="stretch")
         except TypeError: st.image(img, use_container_width=True)
         st.markdown('</div>', unsafe_allow_html=True)
-    st.title(title_text)
-    st.caption(subtitle_text)
-    st.divider()
+    st.title(title_text); st.caption(subtitle_text); st.divider()
 
 def send_edu_otp(edu_email):
     code = f"{random.randint(100000, 999999)}"
@@ -76,15 +72,12 @@ def build_system_prompt(student, job, resume_text=""):
     return f"You are a senior campus recruiter interviewing a US college student for {job['role_title']} at {job['company_name']} ({job['location']}, {job['role_type']}).\nRole Description: {job['job_description']}\nCandidate: {student['full_name']} | {student['university']} | Major: {student['major']} | Standing: {student['class_standing']} (Grad: {student['grad_year']}) | Location: {student['city_state']}.{resume_block}\nRules:\n1. Ask ONE question at a time and wait for the candidate's reply.\n2. Do NOT mention question numbers or how many questions remain.\n3. Keep responses concise, warm, and professional—never grade or give away answers during the interview.\n4. If an answer is vague, ask one brief follow-up before moving on.\n5. Cover all 6 stages below before concluding:\n- Stage 1 (Already asked): Introduction and why they want {job['role_title']} at {job['company_name']}.\n- Stage 2 (Background & Campus Life): Ask about their personal background, campus involvement/routines at {student['university']}, and strengths outside coursework.\n- Stage 3 (Relevant Skills & Resume): Ask about specific projects, tools, or internships from their resume/background relevant to: {job['job_description']}.\n- Stage 4 (Behavioral/Teamwork): Handling a tight deadline, competing priorities, or team conflict.\n- Stage 5 (Role Scenario): A realistic day-to-day problem a {job['role_title']} faces and how they would solve it.\n- Stage 6 (Availability & Goals): Weekly hours/start-date availability and goals for the role.\nAfter Stage 6 is answered, end by replying with this exact message word-for-word:\n\"{CLOSING_MESSAGE}\""
 
 def generate_offer_letter_pdf(student, job, signed_name="", signed_date=""):
-    buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=letter)
-    w, h = letter
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=letter); w, h = letter
     p = c.beginPath(); p.moveTo(0, h); p.lineTo(w, h); p.lineTo(w, h - 75); p.lineTo(0, h - 105); p.close()
     c.setFillColor(colors.HexColor("#9bc58d")); c.drawPath(p, fill=1, stroke=0)
     c.setFillColor(colors.HexColor("#a61c3c")); c.setFont("Helvetica-Bold", 22); c.drawString(45, h - 48, "InterAction")
     c.setFillColor(colors.black); c.setFont("Helvetica", 9); c.drawString(45, h - 72, "1400 16th Street NW, Suite 210, Washington, D.C. 20036 | www.interaction.org")
-    y = h - 132
-    c.setFont("Helvetica", 10); c.drawString(45, y, datetime.date.today().strftime("%B %d, %Y")); y -= 24
+    y = h - 132; c.setFont("Helvetica", 10); c.drawString(45, y, datetime.date.today().strftime("%B %d, %Y")); y -= 24
     c.setFont("Helvetica-Bold", 14); c.drawCentredString(w / 2, y, "Employment Offer Letter"); y -= 22
     c.setFont("Helvetica-Bold", 10); c.drawString(45, y, f"Dear {student['full_name']},"); y -= 18
     desc_clean = job["job_description"].replace("\n", " ")[:92]
@@ -122,3 +115,4 @@ def send_offer_email(student, job):
     msg = EmailMessage()
     msg["Subject"], msg["From"], msg["To"] = f"Official Employment Offer Letter — {job['role_title']} | InterAction WorkStudy Program", sender, student["edu_email"]
     if student.get("personal_email"): msg["Cc"] = student["personal_email"]
+    msg.set_content(f"Dear {student['full_name']},\n\nCongratulations! Attached is your official Employment Offer Letter for {job['role_title']}.\n\nPlease log into the Student Status Portal using your .edu email to sign it electronically.\n\nWarm regards,\nInterAction WorkStudy Program Recruitment Team")
