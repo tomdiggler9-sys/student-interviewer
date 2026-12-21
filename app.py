@@ -147,5 +147,5 @@ with tab_status:
                             show_offer_popup(stu, job, a)
                     elif a.get("employment_status") == "Hired (Offer Signed)":
                         st.success(f"Signed by **{a.get('signed_name')}** on {(a.get("signed_at") or "")[:10]}")
-                                                pdf_signed = generate_offer_letter_pdf(stu, job, a.get("signed_name", ""), (a.get("signed_at") or "")[:10])
+                        pdf_signed = generate_offer_letter_pdf(stu, job, a.get("signed_name", ""), (a.get("signed_at") or "")[:10])
                         st.download_button("⬇️ Download Countersigned Offer PDF", pdf_signed, f"Signed_Offer_{stu['full_name'].replace(' ', '_')}.pdf", "application/pdf", key=f"dl_{a['id']}")
