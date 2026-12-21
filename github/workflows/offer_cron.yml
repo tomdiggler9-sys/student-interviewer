@@ -17,7 +17,13 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUR_GMAIL: ${{ secrets.YOUR_GMAIL }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
-          python -c "import os, streamlit as st; st.secrets._secrets = dict(os.environ); from engine import process_due_offers; process_due_offers()"
+          mkdir -p .streamlit
+          printf 'SUPABASE_URL="%s"\nSUPABASE_KEY="%s"\nGEMINI_API_KEY="%s"\nYOUR_GMAIL="%s"\nGMAIL_APP_PASSWORD="%s"\n' \
+            "$SUPABASE_URL" "$SUPABASE_KEY" "$GEMINI_API_KEY" "$YOUR_GMAIL" "$GMAIL_APP_PASSWORD" > .streamlit/secrets.toml
+          python -c "from engine import process_due_offers; process_due_offers(); print('Cron finished OK')"
+      - name: Wake Streamlit App
+        run: curl -fsSL -A "Mozilla/5.0" "https://streamlit.app" > /dev/null || true
