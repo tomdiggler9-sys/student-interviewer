@@ -53,15 +53,4 @@ with t_stu:
     st.metric("Total Verified US Students", len(students))
     st.dataframe(students, use_container_width=True)
 
-with t_post:
-    with st.form("new_job_form"):
-        c1, c2 = st.columns(2)
-        role_title, company_name = c1.text_input("Role Title *", placeholder="WorkStudy Research Assistant"), c2.text_input("Organization *", value="InterAction")
-        c3, c4, c5 = st.columns(3)
-        location, role_type, pay_rate = c3.text_input("Location *", value="Remote / Virtual (US)"), c4.text_input("Schedule *", value="Part-Time (2–3 hrs/day, 3 days/wk)"), c5.text_input("Pay Rate *", value="$22.00/hr")
-        job_desc = st.text_area("Role Overview & Responsibilities *")
-        if st.form_submit_button("Publish Role", type="primary"):
-            if all([role_title.strip(), company_name.strip(), location.strip(), role_type.strip(), pay_rate.strip(), job_desc.strip()]):
-                db.table("jobs").insert({"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}).execute()
-                st.success("Role published!"); st.rerun()
-            else: st.warning("Please fill in all fields.")
+                        pdf_signed = generate_offer_letter_pdf(stu, job, a.get("signed_name", ""), (a.get("signed_at") or "")[:10])
