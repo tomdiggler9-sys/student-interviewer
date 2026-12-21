@@ -78,10 +78,13 @@ with t_post:
             ed_desc = st.text_area("Description", value=j.get("job_description", ""), key=f"jd_{j['id']}")
             ed_act = st.checkbox("Active (visible to students)", value=bool(j.get("is_active")), key=f"ja_{j['id']}")
             b1, b2 = st.columns(2)
-            if b1.button("💾 Save Changes", key=f"js_{j['id']}", type="primary"):
-                db.table("jobs").update({"role_title": ed_title.strip(), "pay_rate": ed_pay.strip(), "job_description": ed_desc.strip(), "is_active": ed_act}).eq("id", j["id"]).execute()
-                st.toast("Role updated!"); st.rerun()
-            if b2.button("🗑️ Delete Role", key=f"jx_{j['id']}"):
+                       if b1.button("💾 Save Changes", key=f"js_{j['id']}", type="primary"):
+                try:
+                    payload = {k: v for k, v in {"role_title": ed_title.strip(), "pay_rate": ed_pay.strip(), "job_description": ed_desc.strip(), "is_active": ed_act}.items() if k in j}
+                    db.table("jobs").update(payload).eq("id", j["id"]).execute()
+                    st.toast("Role updated!"); st.rerun()
+                except Exception as e:
+                    st.error(f"Supabase error: {e}")
                 try:
                     db.table("jobs").delete().eq("id", j["id"]).execute(); st.rerun()
                 except Exception:
