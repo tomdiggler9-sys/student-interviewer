@@ -52,13 +52,17 @@ def generate_offer_letter_pdf(student, job, signed_name="", signed_date=""):
         "Terms, Equipment & At-Will Status:",
         "You will use your personal computer and reliable internet connection for remote tasks. Employment",
         "with InterAction is at-will under District of Columbia guidelines, meaning either you or InterAction",
-        "may end the placement at any time, with or without cause or advance notice.", "",
-        "Acknowledgment & Electronic Acceptance:",
-        f"Please sign below on or before {exp_dt} to accept this offer under the terms outlined above.", "",
-        f"Candidate Signature: {signed_name or '___________________________'}      Date: {signed_date or '___________________'}",
+        "may end the placement at any time, with or without cause or advance notice.",
     ]
     c.setFont("Helvetica", 9.5)
     for line in lines:
         c.drawString(45, y, line); y -= 14
+
+    y -= 28
+    c.setFont("Helvetica-Bold", 9.5); c.drawString(45, y, "Acknowledgment & Electronic Acceptance:"); y -= 15
+    c.setFont("Helvetica", 9.5); c.drawString(45, y, f"Please sign below on or before {exp_dt} to accept this offer under the terms outlined above."); y -= 34
+    c.setFont("Helvetica-Bold", 9.5); c.drawString(45, y, "Dr. Luciano Sacco"); c.drawString(305, y, f"Candidate: {signed_name or '___________________________'}")
+    y -= 14
+    c.setFont("Helvetica", 9); c.drawString(45, y, "Resource Development Manager, InterAction"); c.drawString(305, y, f"Date Signed: {signed_date or '___________________'}")
     c.showPage(); c.save()
     return buf.getvalue()
