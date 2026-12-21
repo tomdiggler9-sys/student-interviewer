@@ -50,7 +50,7 @@ if st.session_state.get("interview_active"):
     st.stop()
 
 if st.query_params.get("view") == "status":
-    st.info("📄 **Offer & Status Deep-Link:** Select **📋 Student Status & Offer Signing** below and enter your `.edu` email to view or sign your offer.")
+    st.info("📄 **Offer & Status Deep-Link:** Select **📋 Student Status & Offer Signing** below to verify your `.edu` email and sign your offer.")
 
 tab_apply, tab_status = st.tabs(["🎓 Browse Roles & Apply", "📋 Student Status & Offer Signing"])
 
