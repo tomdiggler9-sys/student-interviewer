@@ -104,3 +104,48 @@ with tab_apply:
                             st.error("⚠️ You have already applied for this role. Please open **Student Status & Offer Signing** to check your application.")
                         else:
                             q1 = f"Hi {stu['full_name'].split()[0]}! Welcome to InterAction. To kick things off, what drew you to the {selected_job['role_title']} role at {selected_job['company_name']}?"
+                                                      st.session_state.update(student=stu, job=selected_job, resume_text=resume_text, messages=[{"role": "assistant", "content": q1}], interview_active=True); st.rerun()
+    with st.expander("🛡️ Program FAQ, Data Privacy & 3-Step Timeline"):
+        st.markdown("**3-Step Timeline:** 1. Verify .edu → 2. 8-Min Structured Interview → 3. Receive & Sign Offer\n- **WorkStudy Hours:** Flexible 2–3 hrs/day, 3 days/week around classes.\n- **Data Privacy:** Resumes and .edu records are encrypted in Supabase and used strictly for InterAction placement.")
+
+with tab_status:
+    st.subheader("Check Application Status & Sign Offer")
+    v_edu = st.session_state.get("verified_edu")
+    if not v_edu:
+        s_in = st.text_input("Enter your verified .edu email:", placeholder="jtaylor@stanford.edu").strip().lower()
+        if st.button("Send Verification Code", type="primary", key="st_send"):
+            if "@" in s_in and s_in.endswith(".edu"):
+                st.session_state.update(st_otp=send_edu_otp(s_in), st_email=s_in, st_ts=time.time(), st_tries=0); st.rerun()
+            else:
+                st.warning("Please enter a valid .edu email address.")
+        if st.session_state.get("st_otp"):
+            st.success(f"Code sent to {st.session_state.st_email} (expires in 10 mins).")
+            c_in = st.text_input("Enter 6-Digit Code *", max_chars=6, key="st_code")
+            if st.button("Verify & View Status", type="primary", key="st_ver"):
+                if time.time() - st.session_state.get("st_ts", 0) > 600 or st.session_state.get("st_tries", 0) >= 5:
+                    st.error("Code expired. Click Send Verification Code again.")
+                elif c_in.strip() == st.session_state.st_otp:
+                    st.session_state.verified_edu = st.session_state.st_email; st.rerun()
+                else:
+                    st.session_state.st_tries = st.session_state.get("st_tries", 0) + 1; st.error("Invalid code.")
+    else:
+        st.caption(f"Verified as {v_edu}")
+        stu_rows = db.table("students").select("*").eq("edu_email", v_edu).execute().data
+        if not stu_rows:
+            st.warning("No student record found for that .edu email.")
+        else:
+            stu = stu_rows[0]
+            apps = db.table("interviews").select("*, jobs(*)").eq("student_id", stu["id"]).order("created_at", desc=True).execute().data
+            if not apps:
+                st.info("No interviews submitted yet.")
+            for a in apps:
+                job = a.get("jobs") or {"role_title": "WorkStudy Associate", "company_name": "InterAction"}
+                with st.container(border=True):
+                    st.markdown(f"**{job['role_title']} @ {job['company_name']}** — Status: `{a.get('employment_status', 'Under Review')}`")
+                    if a.get("employment_status") == "Offer Extended":
+                        if st.button("✍️ Review & Sign Offer Letter", key=f"sign_{a['id']}", type="primary"):
+                            show_offer_popup(stu, job, a)
+                    elif a.get("employment_status") == "Hired (Offer Signed)":
+                        st.success(f"Signed by **{a.get('signed_name')}** on {(a.get('signed_at') or '')[:10]}")
+                        pdf_signed = generate_offer_letter_pdf(stu, job, a.get("signed_name", ""), (a.get("signed_at') or '')[:10])
+                        st.download_button("⬇️ Download Countersigned Offer PDF", pdf_signed, f"Signed_Offer_{stu['full_name'].replace(' ', '_')}.pdf", "application/pdf", key=f"dl_{a['id']}")
