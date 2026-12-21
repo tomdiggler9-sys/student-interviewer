@@ -15,7 +15,7 @@ if not st.session_state.get("emp_auth"):
         st.error("Invalid passcode.")
     st.stop()
 
-t_pipe, t_stu, t_post = st.tabs(["📊 Ranked Candidate Pipeline", "🎓 Registered Student Directory", "➕ Post a New US Role"])
+t_pipe, t_stu, t_post = st.tabs(["📊 Ranked Candidate Pipeline", "🎓 Registered Student Directory", "➕ Post & Manage Roles"])
 
 with t_pipe:
     rows = db.table("interviews").select("*, students(*), jobs(*)").order("overall_score", desc=True).execute().data or []
@@ -44,6 +44,8 @@ with t_pipe:
                 db.table("interviews").update({"offer_sent": True, "employment_status": "Offer Extended"}).eq("id", r["id"]).execute()
                 st.success(f"Offer emailed to {s.get('edu_email')}!"); st.rerun()
             if s.get("resume_url"): c3.link_button("📄 View Resume PDF", s["resume_url"])
+            if c3.button("🗑️ Delete Test Entry", key=f"del_{r['id']}"):
+                db.table("interviews").delete().eq("id", r["id"]).execute(); st.rerun()
             with st.expander("View AI Evaluation & Full Transcript"):
                 st.text(r.get("ai_evaluation", ""))
                 for m in (r.get("transcript") or []): st.markdown(f"**{m['role'].title()}:** {m['content']}")
@@ -53,4 +55,35 @@ with t_stu:
     st.metric("Total Verified US Students", len(students))
     st.dataframe(students, use_container_width=True)
 
-                        pdf_signed = generate_offer_letter_pdf(stu, job, a.get("signed_name", ""), (a.get("signed_at") or "")[:10])
+with t_post:
+    with st.form("new_job_form"):
+        st.subheader("Post a New US Role")
+        c1, c2 = st.columns(2)
+        role_title, company_name = c1.text_input("Role Title *", placeholder="WorkStudy Research Assistant"), c2.text_input("Organization *", value="InterAction")
+        c3, c4, c5 = st.columns(3)
+        location, role_type, pay_rate = c3.text_input("Location *", value="Remote / Virtual (US)"), c4.text_input("Schedule *", value="Part-Time (2–3 hrs/day, 3 days/wk)"), c5.text_input("Pay Rate *", value="$22.00/hr")
+        job_desc = st.text_area("Role Overview & Responsibilities *")
+        if st.form_submit_button("Publish Role", type="primary"):
+            if all([role_title.strip(), company_name.strip(), location.strip(), role_type.strip(), pay_rate.strip(), job_desc.strip()]):
+                db.table("jobs").insert({"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}).execute()
+                st.success("Role published!"); st.rerun()
+            else: st.warning("Please fill in all fields.")
+
+    st.divider()
+    st.subheader("Manage Existing Roles")
+    for j in (db.table("jobs").select("*").order("created_at", desc=True).execute().data or []):
+        with st.expander(f"{'🟢' if j.get('is_active') else '⚪'} {j['role_title']} — {j.get('pay_rate', '')}"):
+            ed_title = st.text_input("Title", value=j["role_title"], key=f"jt_{j['id']}")
+            ed_pay = st.text_input("Pay Rate", value=j.get("pay_rate", ""), key=f"jp_{j['id']}")
+            ed_desc = st.text_area("Description", value=j.get("job_description", ""), key=f"jd_{j['id']}")
+            ed_act = st.checkbox("Active (visible to students)", value=bool(j.get("is_active")), key=f"ja_{j['id']}")
+            b1, b2 = st.columns(2)
+            if b1.button("💾 Save Changes", key=f"js_{j['id']}", type="primary"):
+                db.table("jobs").update({"role_title": ed_title.strip(), "pay_rate": ed_pay.strip(), "job_description": ed_desc.strip(), "is_active": ed_act}).eq("id", j["id"]).execute()
+                st.toast("Role updated!"); st.rerun()
+            if b2.button("🗑️ Delete Role", key=f"jx_{j['id']}"):
+                try:
+                    db.table("jobs").delete().eq("id", j["id"]).execute(); st.rerun()
+                except Exception:
+                    db.table("jobs").update({"is_active": False}).eq("id", j["id"]).execute()
+                    st.warning("Role has linked interviews—archived instead."); st.rerun()
