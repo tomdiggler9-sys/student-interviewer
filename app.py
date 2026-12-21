@@ -104,9 +104,9 @@ with tab_apply:
                             st.error("⚠️ You have already applied for this role. Please open **Student Status & Offer Signing** to check your application.")
                         else:
                             q1 = f"Hi {stu['full_name'].split()[0]}! Welcome to InterAction. To kick things off, what drew you to the {selected_job['role_title']} role at {selected_job['company_name']}?"
-                                                      st.session_state.update(student=stu, job=selected_job, resume_text=resume_text, messages=[{"role": "assistant", "content": q1}], interview_active=True); st.rerun()
+                            st.session_state.update(student=stu, job=selected_job, resume_text=resume_text, messages=[{"role": "assistant", "content": q1}], interview_active=True); st.rerun()
     with st.expander("🛡️ Program FAQ, Data Privacy & 3-Step Timeline"):
-        st.markdown("**3-Step Timeline:** 1. Verify .edu → 2. 8-Min Structured Interview → 3. Receive & Sign Offer\n- **WorkStudy Hours:** Flexible 2–3 hrs/day, 3 days/week around classes.\n- **Data Privacy:** Resumes and .edu records are encrypted in Supabase and used strictly for InterAction placement.")
+         st.markdown("**3-Step Timeline:** 1. Verify .edu → 2. 8-Min Structured Interview → 3. Receive & Sign Offer\n- **WorkStudy Hours:** Flexible 2–3 hrs/day, 3 days/week around classes.\n- **Data Privacy:** Resumes and .edu records are encrypted in Supabase and used strictly for InterAction placement.")
 
 with tab_status:
     st.subheader("Check Application Status & Sign Offer")
