@@ -1,5 +1,5 @@
 from pathlib import Path
-import io, time, smtplib, re, random, datetime
+import os, io, time, smtplib, re, random, datetime
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 import streamlit as st
@@ -10,26 +10,36 @@ from google import genai
 from google.genai import types
 from offer_pdf import generate_offer_letter_pdf
 
+def _sec(key, default=""):
+    try:
+        if key in st.secrets: return str(st.secrets[key]).strip()
+    except Exception: pass
+    return os.environ.get(key, default).strip()
+
 @st.cache_resource
 def get_db():
-    return create_client(st.secrets["SUPABASE_URL"].strip(), st.secrets["SUPABASE_KEY"].strip())
+    return create_client(_sec("SUPABASE_URL"), _sec("SUPABASE_KEY"))
 
 @st.cache_resource
 def get_ai():
-    return genai.Client(api_key=st.secrets["GEMINI_API_KEY"].strip())
+    return genai.Client(api_key=_sec("GEMINI_API_KEY"))
 
 MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3-flash-preview"]
 
 def _send_mail(to_addr, subject, body, cc_addr=None, attachment=None):
-    sender, pwd = st.secrets["YOUR_GMAIL"].strip(), st.secrets["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+    login_user, from_addr = _sec("YOUR_GMAIL"), _sec("FROM_EMAIL", _sec("YOUR_GMAIL"))
+    pwd = _sec("GMAIL_APP_PASSWORD").replace(" ", "")
     msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["Reply-To"], msg["To"] = subject, formataddr(("InterAction WorkStudy Program", sender)), sender, to_addr
+    msg["Subject"], msg["From"], msg["Reply-To"], msg["To"] = subject, formataddr(("InterAction WorkStudy Program", from_addr)), from_addr, to_addr
     if cc_addr: msg["Cc"] = cc_addr
-    msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain=sender.split("@")[-1])
+    msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain=from_addr.split("@")[-1])
+    msg["X-Entity-Ref-ID"] = make_msgid(domain=from_addr.split("@")[-1])
     msg.set_content(body)
+    html_body = "".join(f"<p style='margin:0 0 12px;font-family:Arial,sans-serif;font-size:14px;color:#1f2937;'>{line}</p>" if line.strip() else "" for line in body.splitlines())
+    msg.add_alternative(f"<html><body><div style='max-width:560px;padding:16px;border:1px solid #e5e7eb;border-radius:8px;'>{html_body}</div></body></html>", subtype="html")
     if attachment: msg.add_attachment(attachment[0], maintype="application", subtype="pdf", filename=attachment[1])
-    with smtplib.SMTP_SSL("https://gmail.com", 465, timeout=30) as smtp:
-        smtp.login(sender, pwd); smtp.send_message(msg)
+    with smtplib.SMTP_SSL(".".join(["smtp", "gmail", "com"]), 465, timeout=30) as smtp:
+        smtp.login(login_user, pwd); smtp.send_message(msg)
 
 def render_header(title_text, subtitle_text):
     st.markdown("""<style>#MainMenu,footer{visibility:hidden}.block-container{padding-top:1.5rem;padding-bottom:3rem;max-width:820px}.brand-banner{background-color:#252429;border:1px solid #38373e;border-radius:14px;padding:14px 20px;margin-bottom:1.25rem;box-shadow:0 8px 24px rgba(0,0,0,.25);overflow:hidden}div[data-testid="stImage"]{margin:0!important;padding:0!important;line-height:0!important}div[data-testid="stImage"] img{display:block;width:100%;border-radius:8px}</style>""", unsafe_allow_html=True)
@@ -116,5 +126,3 @@ def score_and_save_interview(student, job, messages):
     qualified = score_val >= 5.0 and rec != "Do Not Proceed"
     send_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=12)).isoformat() if qualified else None
     status = "Pending Offer" if qualified else "Under Review"
-    get_db().table("interviews").insert({"job_id": job["id"], "student_id": student["id"], "overall_score": score_val, "recommendation": rec, "ai_evaluation": evaluation, "transcript": messages, "offer_send_at": send_at, "offer_sent": False, "employment_status": status}).execute()
-    try:
