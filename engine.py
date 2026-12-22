@@ -126,3 +126,15 @@ def score_and_save_interview(student, job, messages):
     qualified = score_val >= 5.0 and rec != "Do Not Proceed"
     send_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=12)).isoformat() if qualified else None
     status = "Pending Offer" if qualified else "Under Review"
+def notify_new_clicks():
+    try:
+        db = get_db()
+        rows = db.table("link_clicks").select("*").eq("notified", False).order("clicked_at").execute().data or []
+        if not rows:
+            return
+        lines = [f"- {r.get('clicked_at', '')[:19]} UTC | Params: {r.get('query_params')} | Ref: {r.get('referrer')}" for r in rows]
+        _send_mail(_sec("YOUR_GMAIL"), f"👀 {len(rows)} New Portal Link Click(s)", "Someone opened your InterAction WorkStudy link:\n\n" + "\n".join(lines))
+        for r in rows:
+            db.table("link_clicks").update({"notified": True}).eq("id", r["id"]).execute()
+    except Exception:
+        pass
