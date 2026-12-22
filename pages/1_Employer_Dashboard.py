@@ -101,12 +101,11 @@ with t_post:
                     st.warning("Role has linked interviews—archived instead."); st.rerun()
 with t_clicks:
     try:
-        clicks = db.table("link_clicks").select("*").order("clicked_at", desc=True).limit(100).execute().data or []
-        st.metric("Total Tracked Link Clicks", len(clicks))
-        if clicks:
-            st.dataframe(clicks, use_container_width=True)
-        else:
-            st.info("No link clicks recorded yet.")
+        clicks = db.table("link_clicks").select("*").order("clicked_at", desc=True).limit(200).execute().data or []
+        src_filter = st.selectbox("Filter by Source / Tag", ["All", "handshake", "linkedin", "email", "qr_flyer", "view=status"])
+        shown = [c for c in clicks if src_filter == "All" or src_filter in (c.get("query_params") or "").lower()]
+        st.metric("Tracked Link Clicks", len(shown))
+        st.dataframe(shown, use_container_width=True) if shown else st.info("No matching link clicks yet.")
     except Exception as e:
         st.error(f"Link clicks table error: {getattr(e, 'message', str(e))}")
 
