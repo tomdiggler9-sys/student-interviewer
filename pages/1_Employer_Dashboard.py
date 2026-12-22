@@ -105,7 +105,10 @@ with t_clicks:
         src_filter = st.selectbox("Filter by Source / Tag", ["All", "handshake", "linkedin", "email", "qr_flyer", "view=status"])
         shown = [c for c in clicks if src_filter == "All" or src_filter in (c.get("query_params") or "").lower()]
         st.metric("Tracked Link Clicks", len(shown))
-        st.dataframe(shown, use_container_width=True) if shown else st.info("No matching link clicks yet.")
+        if shown:
+            st.dataframe(shown, use_container_width=True)
+        else:
+            st.info("No matching link clicks yet.")
     except Exception as e:
         st.error(f"Link clicks table error: {getattr(e, 'message', str(e))}")
 
