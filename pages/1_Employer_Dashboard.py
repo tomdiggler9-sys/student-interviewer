@@ -15,7 +15,7 @@ if not st.session_state.get("emp_auth"):
         st.error("Invalid passcode.")
     st.stop()
 
-t_pipe, t_stu, t_post = st.tabs(["📊 Ranked Candidate Pipeline", "🎓 Registered Student Directory", "➕ Post & Manage Roles"])
+t_pipe, t_stu, t_post, t_clicks = st.tabs(["📊 Ranked Candidate Pipeline", "🎓 Registered Student Directory", "➕ Post & Manage Roles", "👀 Link Clicks"])
 
 with t_pipe:
     rows = db.table("interviews").select("*, students(*), jobs(*)").order("overall_score", desc=True).execute().data or []
@@ -99,3 +99,10 @@ with t_post:
                 except Exception:
                     db.table("jobs").update({"is_active": False}).eq("id", j["id"]).execute()
                     st.warning("Role has linked interviews—archived instead."); st.rerun()
+with t_clicks:
+    clicks = db.table("link_clicks").select("*").order("clicked_at", desc=True).limit(100).execute().data or []
+    st.metric("Total Tracked Link Clicks", len(clicks))
+    if clicks:
+        st.dataframe(clicks, use_container_width=True)
+    else:
+        st.info("No link clicks recorded yet.")
