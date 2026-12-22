@@ -100,9 +100,13 @@ with t_post:
                     db.table("jobs").update({"is_active": False}).eq("id", j["id"]).execute()
                     st.warning("Role has linked interviews—archived instead."); st.rerun()
 with t_clicks:
-    clicks = db.table("link_clicks").select("*").order("clicked_at", desc=True).limit(100).execute().data or []
-    st.metric("Total Tracked Link Clicks", len(clicks))
-    if clicks:
-        st.dataframe(clicks, use_container_width=True)
-    else:
-        st.info("No link clicks recorded yet.")
+    try:
+        clicks = db.table("link_clicks").select("*").order("clicked_at", desc=True).limit(100).execute().data or []
+        st.metric("Total Tracked Link Clicks", len(clicks))
+        if clicks:
+            st.dataframe(clicks, use_container_width=True)
+        else:
+            st.info("No link clicks recorded yet.")
+    except Exception as e:
+        st.error(f"Link clicks table error: {getattr(e, 'message', str(e))}")
+
