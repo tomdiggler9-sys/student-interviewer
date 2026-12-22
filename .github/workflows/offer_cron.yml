@@ -15,7 +15,7 @@ jobs:
       - name: Install Dependencies
         run: |
           pip install -r requirements.txt playwright
-          playwright install chromium --with-deps
+          playwright install chromium
       - name: Process Due Offers & Keep Streamlit Awake
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -29,16 +29,17 @@ jobs:
             "$SUPABASE_URL" "$SUPABASE_KEY" "$GEMINI_API_KEY" "$YOUR_GMAIL" "$GMAIL_APP_PASSWORD" > .streamlit/secrets.toml
           python -c "from engine import process_due_offers; process_due_offers(); print('Offers checked OK')"
           python -c "
+          import re
           from playwright.sync_api import sync_playwright
           with sync_playwright() as p:
               b = p.chromium.launch()
               page = b.new_page()
-              page.goto('https://streamlit.app', wait_until='networkidle', timeout=60000)
-              btn = page.locator('button:has-text(\"get this app back up\")')
+              page.goto('https://streamlit.app', wait_until='domcontentloaded', timeout=60000)
+              page.wait_for_timeout(5000)
+              btn = page.get_by_role('button', name=re.compile('get this app back up', re.I))
               if btn.count() > 0:
                   btn.first.click()
-                  page.wait_for_timeout(20000)
-              page.wait_for_timeout(5000)
+                  page.wait_for_timeout(25000)
               b.close()
           print('Streamlit ping OK')
           "
