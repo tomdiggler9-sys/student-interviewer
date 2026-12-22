@@ -56,6 +56,8 @@ with t_stu:
     st.dataframe(students, use_container_width=True)
 
 with t_post:
+    existing_jobs = db.table("jobs").select("*").order("created_at", desc=True).execute().data or []
+    known_cols = set(existing_jobs[0].keys()) if existing_jobs else None
     with st.form("new_job_form"):
         st.subheader("Post a New US Role")
         c1, c2 = st.columns(2)
@@ -65,19 +67,19 @@ with t_post:
         job_desc = st.text_area("Role Overview & Responsibilities *")
         if st.form_submit_button("Publish Role", type="primary"):
             if all([role_title.strip(), company_name.strip(), location.strip(), role_type.strip(), pay_rate.strip(), job_desc.strip()]):
-try:
-    db.table("jobs").insert({"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}).execute()
-    st.success("Role posted successfully!")
-    st.rerun()
-except Exception as e:
-    st.error(f"DB Error: {getattr(e, 'message', str(e))} | {getattr(e, 'details', '')}")
-
-                st.success("Role published!"); st.rerun()
-            else: st.warning("Please fill in all fields.")
+                raw = {"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}
+                payload = {k: v for k, v in raw.items() if not known_cols or k in known_cols}
+                try:
+                    db.table("jobs").insert(payload).execute()
+                    st.success("Role published!"); st.rerun()
+                except Exception as e:
+                    st.error(f"DB Error: {getattr(e, 'message', str(e))} | {getattr(e, 'details', '')}")
+            else:
+                st.warning("Please fill in all fields.")
 
     st.divider()
     st.subheader("Manage Existing Roles")
-    for j in (db.table("jobs").select("*").order("created_at", desc=True).execute().data or []):
+    for j in existing_jobs:
         with st.expander(f"{'🟢' if j.get('is_active') else '⚪'} {j['role_title']} — {j.get('pay_rate', '')}"):
             ed_title = st.text_input("Title", value=j["role_title"], key=f"jt_{j['id']}")
             ed_pay = st.text_input("Pay Rate", value=j.get("pay_rate") or "", key=f"jp_{j['id']}")
