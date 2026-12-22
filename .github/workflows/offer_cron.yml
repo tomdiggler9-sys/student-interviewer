@@ -1,23 +1,44 @@
-name: Process Due Offer Letters
+name: Process Due Offer Letters & Keep Awake
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 jobs:
-  send-offers:
+  send-offers-and-wake:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r requirements.txt
-      - name: Run process_due_offers
+      - name: Install Dependencies
+        run: |
+          pip install -r requirements.txt playwright
+          playwright install chromium --with-deps
+      - name: Process Due Offers & Keep Streamlit Awake
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUR_GMAIL: ${{ secrets.YOUR_GMAIL }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
-          python -c "import os, streamlit as st; st.secrets._secrets = dict(os.environ); from engine import process_due_offers; process_due_offers()"
+          mkdir -p .streamlit
+          printf 'SUPABASE_URL="%s"\nSUPABASE_KEY="%s"\nGEMINI_API_KEY="%s"\nYOUR_GMAIL="%s"\nGMAIL_APP_PASSWORD="%s"\n' \
+            "$SUPABASE_URL" "$SUPABASE_KEY" "$GEMINI_API_KEY" "$YOUR_GMAIL" "$GMAIL_APP_PASSWORD" > .streamlit/secrets.toml
+          python -c "from engine import process_due_offers; process_due_offers(); print('Offers checked OK')"
+          python -c "
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              page = b.new_page()
+              page.goto('https://streamlit.app', wait_until='networkidle', timeout=60000)
+              btn = page.locator('button:has-text(\"get this app back up\")')
+              if btn.count() > 0:
+                  btn.first.click()
+                  page.wait_for_timeout(20000)
+              page.wait_for_timeout(5000)
+              b.close()
+          print('Streamlit ping OK')
+          "
