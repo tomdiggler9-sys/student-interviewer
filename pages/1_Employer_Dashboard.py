@@ -65,7 +65,13 @@ with t_post:
         job_desc = st.text_area("Role Overview & Responsibilities *")
         if st.form_submit_button("Publish Role", type="primary"):
             if all([role_title.strip(), company_name.strip(), location.strip(), role_type.strip(), pay_rate.strip(), job_desc.strip()]):
-                db.table("jobs").insert({"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}).execute()
+try:
+    db.table("jobs").insert({"role_title": role_title.strip(), "company_name": company_name.strip(), "location": location.strip(), "role_type": role_type.strip(), "pay_rate": pay_rate.strip(), "job_description": job_desc.strip(), "is_active": True}).execute()
+    st.success("Role posted successfully!")
+    st.rerun()
+except Exception as e:
+    st.error(f"DB Error: {getattr(e, 'message', str(e))} | {getattr(e, 'details', '')}")
+
                 st.success("Role published!"); st.rerun()
             else: st.warning("Please fill in all fields.")
 
