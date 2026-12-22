@@ -1,151 +1,109 @@
-import time, datetime
+import random, re
+from datetime import datetime
 import streamlit as st
-from engine import (get_db, render_header, send_edu_otp, upload_and_parse_resume, ask_gemini,
-                    build_system_prompt, score_and_save_interview, process_due_offers, generate_offer_letter_pdf, _send_mail)
+from pypdf import PdfReader
+from engine import get_db, render_header, _send_mail, run_workstudy_interview
+from offer_pdf import generate_offer_pdf
 
-st.set_page_config(page_title="InterAction WorkStudy Program", page_icon="🎓", layout="centered")
-render_header("InterAction WorkStudy Program", "Connecting US University & College Talent with Paid WorkStudy Opportunities")
-process_due_offers()
+st.set_page_config(page_title="InterAction WorkStudy Portal", page_icon="🎓", layout="centered")
+render_header("InterAction WorkStudy Portal", "Washington, D.C. • Paid Remote & Virtual Roles for U.S. University Students")
 db = get_db()
 
-@st.dialog("🎉 Official Employment Offer Letter")
-def show_offer_popup(student, job, app_row):
-    st.markdown(f"**Congratulations, {student['full_name']}!** You have received an official offer for **{job['role_title']}**.")
-    pdf_data = generate_offer_letter_pdf(student, job, app_row.get("signed_name", ""), (app_row.get("signed_at") or "")[:10])
-    st.download_button("⬇️ Download Offer Letter (PDF)", data=pdf_data, file_name=f"InterAction_Offer_Letter_{student['full_name'].replace(' ', '_')}.pdf", mime="application/pdf", use_container_width=True)
-    st.divider()
-    sig = st.text_input("Type Full Legal Name as Electronic Signature *", placeholder=student["full_name"])
-    if st.button("Accept & Sign Offer Letter", type="primary", use_container_width=True):
-        if sig.strip().lower() == student["full_name"].strip().lower():
-            now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            db.table("interviews").update({"signed_name": sig.strip(), "signed_at": now_utc, "employment_status": "Hired (Offer Signed)"}).eq("id", app_row["id"]).execute()
-            try: _send_mail(st.secrets["YOUR_GMAIL"].strip(), f"[OFFER SIGNED] {student['full_name']} — {job['role_title']}", f"{student['full_name']} ({student['edu_email']} | {student['university']}) signed on {now_utc[:10]}.")
-            except Exception: pass
-            st.success("Offer letter signed and recorded!"); st.rerun()
-        else: st.warning(f"Please type your exact full name ({student['full_name']}) to sign.")
+if "view" not in st.session_state:
+    st.session_state.view = "status" if st.query_params.get("view") == "status" else "apply"
 
-if st.session_state.get("interview_active"):
-    student, job = st.session_state.student, st.session_state.job
-    st.warning("⚠️ **Keep this tab open and your phone unlocked until you see the completion confirmation.** Refreshing will reset your session.")
-    st.info(f"**Candidate:** {student['full_name']} ({student['university']})  |  **Role:** {job['role_title']} @ {job['company_name']}")
-    for m in st.session_state.messages:
-        with st.chat_message(m["role"]): st.write(m["content"])
-    if st.session_state.get("submitted_done"):
-        st.success("Interview complete! Qualified candidates receive their Offer Letter within 15 minutes via email and in **Student Status & Offer Signing**.")
-        if st.button("Return to Portal"):
-            for k in ["interview_active", "messages", "submitted_done", "resume_text"]: st.session_state.pop(k, None)
-            st.rerun()
-    elif prompt := st.chat_input("Type your response here..."):
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"): st.write(prompt)
-        convo = "\n".join(f"{'Interviewer' if m['role'] == 'assistant' else 'Candidate'}: {m['content']}" for m in st.session_state.messages)
-        with st.chat_message("assistant"):
-            with st.spinner("Interviewer is reviewing your response..."):
-                try: reply = ask_gemini(convo, system_instruction=build_system_prompt(student, job, st.session_state.get("resume_text", "")))
-                except Exception as e: st.session_state.messages.pop(); st.warning(f"Connection hiccup—please resend. ({e})"); st.stop()
-            st.write(reply)
-        st.session_state.messages.append({"role": "assistant", "content": reply})
-        if "Thank you for completing your interview with the InterAction WorkStudy Program." in reply:
-            with st.spinner("Submitting interview..."): score_and_save_interview(student, job, st.session_state.messages); st.session_state.submitted_done = True; st.rerun()
-    st.stop()
+c1, c2 = st.columns(2)
+if c1.button("📋 Browse Roles & Apply", use_container_width=True, type="primary" if st.session_state.view == "apply" else "secondary"):
+    st.session_state.view = "apply"; st.query_params.clear(); st.rerun()
+if c2.button("✍️ Student Status & Offer Signing", use_container_width=True, type="primary" if st.session_state.view == "status" else "secondary"):
+    st.session_state.view = "status"; st.query_params["view"] = "status"; st.rerun()
 
-if st.query_params.get("view") == "status":
-    st.info("📄 **Offer & Status Deep-Link:** Select **📋 Student Status & Offer Signing** below to verify your `.edu` email and sign your offer.")
+@st.dialog("✍️ Sign Conditional Employment Offer")
+def sign_offer_dialog(row):
+    s, j = row["students"], row["jobs"]
+    st.write(f"**Role:** {j['role_title']} | **Pay:** {j.get('pay_rate', '$22.00/hr')}")
+    sig = st.text_input("Type your full legal name to e-sign:")
+    if st.button("Confirm & Sign Offer", type="primary", disabled=not sig.strip()):
+        now = datetime.utcnow()
+        pdf_bytes = generate_offer_pdf(s["full_name"], j["role_title"], j.get("pay_rate", "$22.00/hr"), sig.strip(), now.strftime("%B %d, %Y"))
+        db.table("interviews").update({"employment_status": "Hired (Offer Signed)", "signed_name": sig.strip(), "signed_at": now.isoformat()}).eq("id", row["id"]).execute()
+        _send_mail(st.secrets["YOUR_GMAIL"], f"Offer Signed: {s['full_name']}", f"{s['full_name']} ({s['edu_email']}) signed for {j['role_title']}.")
+        st.session_state[f"pdf_{row['id']}"] = pdf_bytes; st.rerun()
+    if f"pdf_{row['id']}" in st.session_state:
+        st.success("Offer countersigned! Download your PDF copy below.")
+        st.download_button("⬇️ Download Countersigned Offer PDF", st.session_state[f"pdf_{row['id']}"], "InterAction_Offer_Letter.pdf", "application/pdf")
 
-tab_apply, tab_status = st.tabs(["🎓 Browse Roles & Apply", "📋 Student Status & Offer Signing"])
-
-with tab_apply:
-    m1, m2, m3 = st.columns(3)
-    m1.metric("📅 Flexible Schedule", "2–3 Hrs / Day", "3 Days per Week"); m2.metric("💻 Work Format", "100% Remote", "Built Around Classes"); m3.metric("💵 Compensation", "Paid Hourly", "Bi-Weekly Payroll")
-    jobs = db.table("jobs").select("*").eq("is_active", True).order("created_at", desc=True).execute().data
-    if not jobs: st.info("No open roles are currently posted. Please check back soon!")
-    else:
-        job_map = {f"{j['role_title']} — {j['company_name']}": j for j in jobs}
-        selected_job = job_map[st.selectbox("1. Select an Open WorkStudy Role", list(job_map.keys()))]
-        with st.container(border=True):
-            c1, c2, c3 = st.columns(3)
-            c1.markdown(f"**📍 Location:** {selected_job['location']}"); c2.markdown(f"**🕒 Type:** {selected_job['role_type']}"); c3.markdown(f"**💰 Pay:** {selected_job.get('pay_rate') or '$20–$30/hr'}")
-            st.write(selected_job["job_description"])
-        verified_edu = st.session_state.get("verified_edu")
-        if not verified_edu:
-            with st.container(border=True):
-                st.subheader("2. Verify Student Eligibility (.edu)")
-                if not st.session_state.get("pending_otp"):
-                    raw_edu = st.text_input("University Email Address *", placeholder="jtaylor@stanford.edu").strip().lower()
-                    if st.button("Send 6-Digit Code", type="primary"):
-                        if "@" in raw_edu and raw_edu.endswith(".edu"):
-                            st.session_state.update(pending_otp=send_edu_otp(raw_edu), pending_edu=raw_edu, otp_ts=time.time(), otp_tries=0); st.rerun()
-                        else: st.warning("Please enter a valid US university email ending in .edu.")
+if st.session_state.view == "apply":
+    if not st.session_state.get("student"):
+        st.info("**3-Step Process:** `1. Verify .edu Email` → `2. Upload Resume & 6-Stage AI Interview` → `3. Receive & Sign Offer`")
+        if "otp_email" not in st.session_state:
+            f1, f2 = st.columns(2)
+            name, uni = f1.text_input("Full Name *"), f2.text_input("U.S. University *")
+            f3, f4 = st.columns(2)
+            email, phone = f3.text_input("University Email (.edu) *"), f4.text_input("Phone Number *")
+            if st.button("Send 6-Digit Verification Code", type="primary"):
+                if not all([name.strip(), uni.strip(), phone.strip()]) or not re.match(r"^[^@\s]+@[^@\s]+\.edu$", email.strip(), re.I):
+                    st.error("Complete all fields and enter a valid .edu email.")
                 else:
-                    st.success(f"Code sent to **{st.session_state.pending_edu}** (expires in 10 mins).")
-                    code_in = st.text_input("Enter 6-Digit Code *", max_chars=6)
-                    b1, b2, b3 = st.columns(3)
-                    if b1.button("Verify & Continue", type="primary"):
-                        if time.time() - st.session_state.get("otp_ts", 0) > 600 or st.session_state.get("otp_tries", 0) >= 5: st.error("Code expired or max attempts reached. Click Resend code.")
-                        elif code_in.strip() == st.session_state.pending_otp: st.session_state.verified_edu = st.session_state.pending_edu; st.rerun()
-                        else: st.session_state.otp_tries = st.session_state.get("otp_tries", 0) + 1; st.error("Invalid code.")
-                    if b2.button("Resend code"): st.session_state.update(pending_otp=send_edu_otp(st.session_state.pending_edu), otp_ts=time.time(), otp_tries=0); st.toast("New code sent!")
-                    if b3.button("Change email"): st.session_state.pop("pending_otp", None); st.rerun()
+                    code = f"{random.randint(100000, 999999)}"
+                    st.session_state.update({"otp_code": code, "otp_email": email.strip().lower(), "reg": {"full_name": name.strip(), "university": uni.strip(), "edu_email": email.strip().lower(), "phone": phone.strip()}})
+                    _send_mail(st.session_state["otp_email"], "InterAction Verification Code", f"Your 6-digit verification code is: {code}")
+                    st.rerun()
         else:
-            st.success(f"Verified University Email: **{verified_edu}**")
-            with st.container(border=True):
-                st.subheader("3. Complete Profile & Upload Resume")
-                c1, c2 = st.columns(2); full_name, university = c1.text_input("Full Name *"), c2.text_input("University / College Name *")
-                c3, c4, c5 = st.columns(3); major = c3.text_input("Major *"); class_standing = c4.selectbox("Class Standing *", ["-- Select --", "Freshman", "Sophomore", "Junior", "Senior", "Master's", "PhD", "Recent Grad"]); grad_year = c5.selectbox("Grad Year *", ["-- Select --", "2026", "2027", "2028", "2029", "2030"])
-                c6, c7, c8 = st.columns(3); work_auth = c6.selectbox("Work Auth *", ["-- Select --", "US Citizen / Permanent Resident", "F-1 Visa (OPT / CPT)", "Requires Sponsorship"]); city_state = c7.text_input("City, State *"); phone = c8.text_input("US Phone *")
-                personal_email, resume_pdf = st.text_input("Personal Email *"), st.file_uploader("Upload Resume (PDF) *", type=["pdf"])
-                if st.button("Start Interview", type="primary", use_container_width=True):
-                    if not all([full_name.strip(), university.strip(), major.strip(), class_standing != "-- Select --", grad_year != "-- Select --", work_auth != "-- Select --", city_state.strip(), personal_email.strip(), phone.strip(), resume_pdf]):
-                        st.warning("Please complete all required fields (*) and upload your PDF resume.")
-                    else:
-                        resume_url, resume_text = upload_and_parse_resume(resume_pdf, verified_edu)
-                        stu = db.table("students").upsert({"full_name": full_name.strip(), "edu_email": verified_edu, "personal_email": personal_email.strip().lower(), "phone": phone.strip(), "university": university.strip(), "major": major.strip(), "class_standing": class_standing, "grad_year": grad_year, "work_authorization": work_auth, "city_state": city_state.strip(), "resume_url": resume_url}, on_conflict="edu_email").execute().data[0]
-                        if db.table("interviews").select("id").eq("student_id", stu["id"]).eq("job_id", selected_job["id"]).execute().data:
-                            st.error("⚠️ You have already applied for this role. Please open **Student Status & Offer Signing** to check your application.")
-                        else:
-                            q1 = f"Hi {stu['full_name'].split()[0]}! Welcome to InterAction. To kick things off, what drew you to the {selected_job['role_title']} role at {selected_job['company_name']}?"
-                            st.session_state.update(student=stu, job=selected_job, resume_text=resume_text, messages=[{"role": "assistant", "content": q1}], interview_active=True); st.rerun()
-    with st.expander("🛡️ Program FAQ, Data Privacy & 3-Step Timeline"):
-         st.markdown("**3-Step Timeline:** 1. Verify .edu → 2. 8-Min Structured Interview → 3. Receive & Sign Offer\n- **WorkStudy Hours:** Flexible 2–3 hrs/day, 3 days/week around classes.\n- **Data Privacy:** Resumes and .edu records are encrypted in Supabase and used strictly for InterAction placement.")
-
-with tab_status:
-    st.subheader("Check Application Status & Sign Offer")
-    v_edu = st.session_state.get("verified_edu")
-    if not v_edu:
-        s_in = st.text_input("Enter your verified .edu email:", placeholder="jtaylor@stanford.edu").strip().lower()
-        if st.button("Send Verification Code", type="primary", key="st_send"):
-            if "@" in s_in and s_in.endswith(".edu"):
-                st.session_state.update(st_otp=send_edu_otp(s_in), st_email=s_in, st_ts=time.time(), st_tries=0); st.rerun()
-            else:
-                st.warning("Please enter a valid .edu email address.")
-        if st.session_state.get("st_otp"):
-            st.success(f"Code sent to {st.session_state.st_email} (expires in 10 mins).")
-            c_in = st.text_input("Enter 6-Digit Code *", max_chars=6, key="st_code")
-            if st.button("Verify & View Status", type="primary", key="st_ver"):
-                if time.time() - st.session_state.get("st_ts", 0) > 600 or st.session_state.get("st_tries", 0) >= 5:
-                    st.error("Code expired. Click Send Verification Code again.")
-                elif c_in.strip() == st.session_state.st_otp:
-                    st.session_state.verified_edu = st.session_state.st_email; st.rerun()
-                else:
-                    st.session_state.st_tries = st.session_state.get("st_tries", 0) + 1; st.error("Invalid code.")
+            st.success(f"6-digit code sent to **{st.session_state['otp_email']}**")
+            code_in = st.text_input("Enter 6-digit code", max_chars=6)
+            b1, b2 = st.columns(2)
+            if b1.button("Verify Code", type="primary", use_container_width=True):
+                if code_in.strip() == st.session_state["otp_code"]:
+                    existing = db.table("students").select("*").eq("edu_email", st.session_state["otp_email"]).execute().data
+                    st.session_state["student"] = existing[0] if existing else db.table("students").insert(st.session_state["reg"]).execute().data[0]
+                    st.rerun()
+                st.error("Invalid verification code.")
+            if b2.button("🔄 Change email / Resend code", use_container_width=True):
+                for k in ("otp_code", "otp_email", "reg"): st.session_state.pop(k, None)
+                st.rerun()
+        with st.expander("❓ Student Trust & Program FAQ"):
+            st.markdown("- **Official Program:** Paid remote WorkStudy positions hosted by **InterAction (Washington, D.C.)**.\n- **Flexible Hours:** 2–3 hrs/day, 3 days/week around your class schedule.\n- **Fast Turnaround:** Complete a 6-stage AI interview (~5 mins); qualified candidates receive an offer email within 15 minutes.")
     else:
-        st.caption(f"Verified as {v_edu}")
-        stu_rows = db.table("students").select("*").eq("edu_email", v_edu).execute().data
-        if not stu_rows:
-            st.warning("No student record found for that .edu email.")
+        stu = st.session_state["student"]
+        jobs = db.table("jobs").select("*").eq("is_active", True).execute().data or []
+        job_map = {f"{j['role_title']} ({j.get('pay_rate', '$22.00/hr')})": j for j in jobs}
+        job = job_map[st.selectbox("Select an Open US WorkStudy Role", list(job_map.keys()))]
+        st.caption(job.get("job_description", ""))
+        dup = db.table("interviews").select("id").eq("student_id", stu["id"]).eq("job_id", job["id"]).execute().data
+        if dup:
+            st.warning("You have already applied for this role. Click **Student Status & Offer Signing** above to track your status.")
+        elif "msgs" not in st.session_state:
+            pdf = st.file_uploader("Upload Resume (PDF)", type=["pdf"])
+            if st.button("Start 6-Stage AI Interview", type="primary", disabled=not pdf):
+                txt = "\n".join(p.extract_text() or "" for p in PdfReader(pdf).pages)
+                path = f"{stu['id']}_{int(datetime.utcnow().timestamp())}.pdf"
+                db.storage.from_("resumes").upload(path, pdf.getvalue(), {"content-type": "application/pdf"})
+                url = db.storage.from_("resumes").get_public_url(path)
+                db.table("students").update({"resume_url": url}).eq("id", stu["id"]).execute()
+                q1 = run_workstudy_interview([], txt, job)
+                st.session_state.update({"res_txt": txt, "active_job": job, "msgs": [{"role": "assistant", "content": q1}]})
+                st.rerun()
         else:
-            stu = stu_rows[0]
-            apps = db.table("interviews").select("*, jobs(*)").eq("student_id", stu["id"]).order("created_at", desc=True).execute().data
-            if not apps:
-                st.info("No interviews submitted yet.")
+            st.warning("⚠️ **Active Interview:** Do not refresh, close this browser tab, or switch apps on mobile until all 6 stages are finished.")
+            for m in st.session_state["msgs"]: st.chat_message(m["role"]).write(m["content"])
+            if ans := st.chat_input("Type your answer..."):
+                st.session_state["msgs"].append({"role": "user", "content": ans})
+                reply = run_workstudy_interview(st.session_state["msgs"], st.session_state["res_txt"], st.session_state["active_job"])
+                st.session_state["msgs"].append({"role": "assistant", "content": reply})
+                if len([m for m in st.session_state["msgs"] if m["role"] == "user"]) >= 6:
+                    for k in ("msgs", "res_txt", "active_job"): st.session_state.pop(k, None)
+                    st.session_state.view = "status"; st.query_params["view"] = "status"
+                st.rerun()
+else:
+    lookup = st.text_input("Enter your .edu email to view status & sign offer", value=(st.session_state.get("student") or {}).get("edu_email", ""))
+    if lookup:
+        stu_rows = db.table("students").select("id").eq("edu_email", lookup.strip().lower()).execute().data
+        if stu_rows:
+            apps = db.table("interviews").select("*, students(*), jobs(*)").eq("student_id", stu_rows[0]["id"]).order("created_at", desc=True).execute().data or []
             for a in apps:
-                job = a.get("jobs") or {"role_title": "WorkStudy Associate", "company_name": "InterAction"}
                 with st.container(border=True):
-                    st.markdown(f"**{job['role_title']} @ {job['company_name']}** — Status: `{a.get('employment_status', 'Under Review')}`")
-                    if a.get("employment_status") == "Offer Extended":
-                        if st.button("✍️ Review & Sign Offer Letter", key=f"sign_{a['id']}", type="primary"):
-                            show_offer_popup(stu, job, a)
-                    elif a.get("employment_status") == "Hired (Offer Signed)":
-                        st.success(f"Signed by **{a.get('signed_name')}** on {(a.get("signed_at") or "")[:10]}")
-                        pdf_signed = generate_offer_letter_pdf(stu, job, a.get("signed_name", ""), (a.get("signed_at") or "")[:10])
-                        st.download_button("⬇️ Download Countersigned Offer PDF", pdf_signed, f"Signed_Offer_{stu['full_name'].replace(' ', '_')}.pdf", "application/pdf", key=f"dl_{a['id']}")
+                    st.subheader(a["jobs"]["role_title"])
+                    st.write(f"**Status:** `{a['employment_status']}` | **Applied:** {(a.get('created_at') or '')[:10]}")
+                    if a["employment_status"] == "Offer Extended" and st.button("✍️ Review & Sign Offer Letter", key=f"s_{a['id']}", type="primary"):
+                        sign_offer_dialog(a)
