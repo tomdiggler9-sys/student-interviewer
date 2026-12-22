@@ -27,7 +27,7 @@ jobs:
           mkdir -p .streamlit
           printf 'SUPABASE_URL="%s"\nSUPABASE_KEY="%s"\nGEMINI_API_KEY="%s"\nYOUR_GMAIL="%s"\nGMAIL_APP_PASSWORD="%s"\n' \
             "$SUPABASE_URL" "$SUPABASE_KEY" "$GEMINI_API_KEY" "$YOUR_GMAIL" "$GMAIL_APP_PASSWORD" > .streamlit/secrets.toml
-          python -c "from engine import process_due_offers; process_due_offers(); print('Offers checked OK')"
+          python -c "from engine import process_due_offers, notify_new_clicks; process_due_offers(); notify_new_clicks(); print('Offers & clicks checked OK')"
           python -c "
           import re
           from playwright.sync_api import sync_playwright
