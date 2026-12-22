@@ -39,7 +39,7 @@ def sign_offer_dialog(row):
 
 if st.session_state.view == "apply":
     if not st.session_state.get("student"):
-        st.info("**3-Step Timeline:** `1. Verify .edu Email` → `2. Upload Resume & 6-Stage AI Interview` → `3. Receive & Sign Offer`")
+        st.info("**3-Step Timeline:** `1. Verify .edu Email` → `2. Upload Resume & 6-Stage Interview` → `3. Receive & Sign Offer`")
         if "otp_email" not in st.session_state:
             with st.form("reg_form"):
                 a1, a2 = st.columns(2)
@@ -73,7 +73,7 @@ if st.session_state.view == "apply":
                 for k in ("otp_code", "otp_email", "reg"): st.session_state.pop(k, None)
                 st.rerun()
         with st.expander("❓ Student Trust & Program FAQ"):
-            st.markdown("- **Official Program:** Remote WorkStudy positions hosted by **InterAction (Washington, D.C.)**.\n- **Flexible Schedule:** 2–3 hrs/day, 3 days/week designed around semester coursework.\n- **Fast Review:** 6-stage AI interview (~5 mins); qualified applicants receive an offer email within 15 minutes.")
+            st.markdown("- **Official Program:** Remote WorkStudy positions hosted by **InterAction (Washington, D.C.)**.\n- **Flexible Schedule:** 2–3 hrs/day, 3 days/week designed around semester coursework.\n- **Fast Review:** 6-stage interview (~5 mins); qualified applicants receive an offer email within 15 minutes.")
     else:
         stu = st.session_state["student"]
         jobs = db.table("jobs").select("*").eq("is_active", True).execute().data or []
@@ -84,7 +84,7 @@ if st.session_state.view == "apply":
             st.warning("You have already applied for this role. Switch to **Student Status & Offer Signing** above to check your status.")
         elif "msgs" not in st.session_state:
             pdf = st.file_uploader("Upload Resume (PDF)", type=["pdf"])
-            if st.button("Start 6-Stage AI Interview", type="primary", disabled=not pdf):
+            if st.button("Start 6-Stage Interview", type="primary", disabled=not pdf):
                 res_url, res_txt = upload_and_parse_resume(pdf, stu["edu_email"])
                 db.table("students").update({"resume_url": res_url}).eq("id", stu["id"]).execute()
                 q1 = f"Welcome {stu['full_name']}! Thanks for applying for the {job['role_title']} role at {job['company_name']}. To kick things off, what drew you to this WorkStudy position?"
